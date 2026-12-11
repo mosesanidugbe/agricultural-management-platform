@@ -4,15 +4,16 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type React
 import {
   ArrowRight, CalendarDays, Camera, Check,
   ClipboardList, Droplet, Flag, Grid2X2, Leaf, MapPin, NotebookPen,
-  Package, Plus, Sprout, Wheat, X,
+  Plus, Sprout, Wheat, X,
 } from 'lucide-react'
 import {
-  activityKinds, assessmentChoices, assessmentFieldLabels, assessmentLabel, unassessed,
+  activityKinds, assessmentChoices, assessmentFieldLabels, assessmentLabel, inputUnits, unassessed,
   type Activity, type ActivityInput, type ActivityKind, type Assessment, type AssessmentField,
-  type Cycle, type Observation, type ObservationInput, type Plot, type ScheduleRevision, type Snapshot, type Task,
+  type Cycle, type InputKind, type InputUnit, type Observation, type ObservationInput, type Plot, type ScheduleRevision, type Snapshot, type Task,
 } from '../lib/contracts'
 import { stagesForCrop } from '../lib/crop-stages'
 import { farmToday } from '../lib/production-timeline'
+import { InputLedger } from './InputLedger'
 import { CropCycleBadge, ProductionTimeline } from './ProductionTimeline'
 import { Empty, Feedback, Metric, PageHead, Pill, PortalShell, SectionHead, usePortal } from './ui'
 import './manager.css'
@@ -24,7 +25,6 @@ const tabs = [
   { id: 'work', label: 'Tasks & inputs', icon: ClipboardList },
 ]
 const kindIcons = { planting: Sprout, irrigation: Droplet, fertilization: Leaf, harvest: Wheat, incident: Flag, observation: NotebookPen }
-const ngn = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 })
 const shortNumber = new Intl.NumberFormat('en-NG', { maximumFractionDigits: 2 })
 const dateFmt = new Intl.DateTimeFormat('en-NG', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 const longDateFmt = new Intl.DateTimeFormat('en-NG', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Lagos' })
@@ -67,9 +67,9 @@ function Editor({ title, description, children, onClose, badge }: { title: strin
   </section>
 }
 
-function FormButtons({ submit, busy, onCancel }: { submit: string; busy: boolean; onCancel: () => void }) {
+function FormButtons({ submit, busy, disabled, onCancel }: { submit: string; busy: boolean; disabled?: boolean; onCancel: () => void }) {
   return <div className="fm-form-actions">
-    <button type="submit" className="btn btn-primary" disabled={busy}><Check size={17} aria-hidden="true" />{busy ? 'Saving…' : submit}</button>
+    <button type="submit" className="btn btn-primary" disabled={busy || disabled}><Check size={17} aria-hidden="true" />{busy ? 'Saving…' : submit}</button>
     <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>Cancel</button>
   </div>
 }
@@ -482,29 +482,63 @@ function NewActivity({ data, portal, cycleId, onClose }: { data: Snapshot; porta
   </Editor>
 }
 
-function ExpenseForm({ data, portal, onClose }: { data: Snapshot; portal: Portal; onClose: () => void }) {
+function InputForm({ mode, data, portal, onClose }: { mode: 'input' | 'movement'; data: Snapshot; portal: Portal; onClose: () => void }) {
+  const availablePlots = mode === 'input' ? data.plots : data.plots.filter(plot => data.inputItems.some(item => item.plotId === plot.id))
+  const [plotId, setPlotId] = useState(availablePlots.length === 1 ? availablePlots[0].id : '')
+  const [itemId, setItemId] = useState('')
+  const [kind, setKind] = useState<InputKind>('acquired')
+  const items = data.inputItems.filter(item => item.plotId === plotId)
+  const item = items.find(item => item.id === itemId)
+  const cycles = data.cycles.filter(cycle => cycle.plotId === plotId)
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
-    const ok = await portal.send({
-      action: 'expense.add', cycleId: value(fields, 'cycleId'), date: value(fields, 'date'),
-      label: value(fields, 'label'), category: value(fields, 'category'), amountNgn: Number(value(fields, 'amount')),
-    }, 'Farm input or expense recorded.')
+    const cycleId = value(fields, 'cycleId')
+    const movement = { action: 'input.record' as const, plotId, itemId, date: value(fields, 'date'),
+      quantity: Number(value(fields, 'quantity')), notes: value(fields, 'notes') }
+    const ok = mode === 'input'
+      ? await portal.send({ action: 'input.create', plotId, name: value(fields, 'name'), unit: value(fields, 'unit') as InputUnit }, 'Input added. Record what is on hand as an acquisition.')
+      : await portal.send(kind === 'applied' ? { ...movement, kind, cycleId } : { ...movement, kind, ...(cycleId && { cycleId }) },
+        kind === 'applied' ? 'Application recorded.' : 'Acquisition recorded.')
     if (ok) onClose()
   }
-  return <Editor title="Record an input or expense" description="Track farm inputs and internal costs. No payments are made from this form." onClose={onClose}>
+  return <Editor title={mode === 'input' ? 'Add input' : 'Record input movement'}
+    description={mode === 'input' ? 'Create an inventory item with a consistent unit for this plot.' : 'Acquisitions add to stock. Applications record what was used on a crop cycle.'} onClose={onClose}>
     <form className="stack" onSubmit={submit}>
       <div className="form-grid">
-        <Field label="Crop cycle"><CycleSelect cycles={data.cycles} plots={data.plots} /></Field>
-        <Field label="Expense date"><input type="date" name="date" required defaultValue={today()} /></Field>
-        <Field label="Input or expense" full><input name="label" required maxLength={120} placeholder="e.g. Seedling trays, 4 packs" /></Field>
-        <Field label="Category"><select aria-label="Category" name="category" required>
-          <option>Seeds and seedlings</option><option>Fertilizer and inputs</option><option>Irrigation</option><option>Labour</option><option>Tools and supplies</option><option>Other</option>
+        <Field label="Assigned plot"><select name="plotId" required value={plotId} onChange={event => { setPlotId(event.target.value); setItemId('') }}>
+          <option value="" disabled>Choose an assigned plot</option>
+          {availablePlots.map(plot => <option key={plot.id} value={plot.id}>{plot.code} · {plot.name}</option>)}
         </select></Field>
-        <Field label="Amount (NGN)"><input name="amount" type="number" min=".01" max="1000000000" step=".01" required placeholder="e.g. 4500" /></Field>
+        {mode === 'input' ? <>
+          <Field label="Unit"><select name="unit" required defaultValue=""><option value="" disabled>Choose a unit</option>
+            {inputUnits.map(unit => <option key={unit}>{unit}</option>)}
+          </select></Field>
+          <Field label="Input name" full><input name="name" required maxLength={120} placeholder="e.g. Compost" /></Field>
+        </> : <>
+          <Field label="Movement type"><select value={kind} onChange={event => setKind(event.target.value as InputKind)}>
+            <option value="acquired">Acquisition</option><option value="applied">Application</option>
+          </select></Field>
+          <Field label="Input"><select name="itemId" required value={itemId} disabled={!plotId} onChange={event => setItemId(event.target.value)}>
+            <option value="" disabled>Choose an input</option>
+            {items.map(input => <option key={input.id} value={input.id}>{input.name} ({input.unit})</option>)}
+          </select></Field>
+          <Field label="Quantity" hint={item ? item.onHand + ' ' + item.unit + ' currently on hand' : undefined}>
+            <input name="quantity" type="number" inputMode="decimal" min=".001" max="1000000" step=".001" required />
+          </Field>
+          <Field label="Movement date"><input name="date" type="date" required defaultValue={today()} max={today()} /></Field>
+          <Field label={kind === 'applied' ? 'Crop cycle' : 'Crop cycle (optional)'}>
+            <select key={plotId + kind} name="cycleId" required={kind === 'applied'} disabled={!plotId || !cycles.length} defaultValue="">
+              <option value="">{kind === 'applied' ? (cycles.length ? 'Choose a crop cycle' : 'No crop cycles on this plot') : 'No cycle specified'}</option>
+              {cycles.map(cycle => <option key={cycle.id} value={cycle.id}>{cycle.crop} · {stamp(cycle.startDate)}</option>)}
+            </select>
+          </Field>
+          <Field label="Notes (optional)" full><textarea name="notes" maxLength={500} rows={2} placeholder="e.g. Applied to the south beds" /></Field>
+        </>}
       </div>
       <Feedback error={portal.error} />
-      <FormButtons submit="Record expense" busy={portal.busy} onCancel={onClose} />
+      <FormButtons submit={mode === 'input' ? 'Save input' : 'Save movement'}
+        busy={portal.busy} disabled={mode === 'movement' && (!item || (kind === 'applied' && !cycles.length))} onCancel={onClose} />
     </form>
   </Editor>
 }
@@ -536,7 +570,7 @@ type EditorState =
   | { type: 'update'; cycleId: string }
   | { type: 'activity'; cycleId?: string }
   | { type: 'task' }
-  | { type: 'expense' }
+  | { type: 'input' | 'movement' }
   | null
 
 export default function ManagerPortal({ initial }: { initial: Snapshot }) {
@@ -553,7 +587,6 @@ export default function ManagerPortal({ initial }: { initial: Snapshot }) {
   const orderedTasks = [...data.tasks].sort((a, b) => Number(a.complete) - Number(b.complete) || a.dueDate.localeCompare(b.dueDate))
   const openTasks = orderedTasks.filter((task) => !task.complete)
   const filteredActivities = data.activities.filter((entry) => (filter === 'all' || entry.kind === filter) && (plotFilter === 'all' || plotFilter === entry.plotId))
-  const total = data.expenses.reduce((amount, expense) => amount + expense.amountNgn, 0)
 
   function navigate(next: string) {
     setEditor(null)
@@ -655,7 +688,7 @@ export default function ManagerPortal({ initial }: { initial: Snapshot }) {
       {tab === 'work' ? <>
         <PageHead eyebrow="Field ledger" title="Tasks & inputs" description="Plan next steps and keep an internal record of the resources used on your plots." />
         {editor?.type === 'task' ? <TaskForm data={data} portal={portal} onClose={close} /> : null}
-        {editor?.type === 'expense' ? <ExpenseForm data={data} portal={portal} onClose={close} /> : null}
+        {editor?.type === 'input' || editor?.type === 'movement' ? <InputForm key={editor.type} mode={editor.type} data={data} portal={portal} onClose={close} /> : null}
         <div className="fm-overview fm-work">
           <section className="panel fm-pane">
             <SectionHead title="Field tasks" description={openTasks.length + ' open'}
@@ -665,13 +698,12 @@ export default function ManagerPortal({ initial }: { initial: Snapshot }) {
             </ul> : <Empty title="No tasks yet" description="Add a task to track your next field action." />}
           </section>
           <section className="panel fm-pane">
-            <SectionHead title="Inputs & expenses" description="Internal records, not payments."
-              action={<button type="button" className="btn btn-secondary" disabled={!data.cycles.length || busy} onClick={() => setEditor({ type: 'expense' })}><Plus size={17} aria-hidden="true" /> Add expense</button>} />
-            <div className="fm-expense-total"><Package size={21} aria-hidden="true" /><span>Total recorded</span><strong>{ngn.format(total)}</strong></div>
-            {data.expenses.length ? <ul className="fm-expense-list">
-              {data.expenses.map((expense) => <li key={expense.id}><div><strong>{expense.label}</strong><small>{expense.category} · {plotById.get(expense.plotId)?.code ?? 'Plot'} · {stamp(expense.date)}</small></div>
-                <b>{ngn.format(expense.amountNgn)}</b></li>)}
-            </ul> : <Empty title="No expenses recorded" description="Add the first input or cost for an existing crop cycle." />}
+            <SectionHead title="Inputs" description="Stock quantities and what was acquired or applied on each plot."
+              action={<div className="input-actions">
+                <button type="button" className="btn btn-secondary" disabled={!data.plots.length || busy} onClick={() => setEditor({ type: 'input' })}><Plus size={17} aria-hidden="true" /> Add input</button>
+                <button type="button" className="btn btn-secondary" disabled={!data.inputItems.length || busy} onClick={() => setEditor({ type: 'movement' })}>Record movement</button>
+              </div>} />
+            <InputLedger data={data} />
           </section>
         </div>
       </> : null}

@@ -142,10 +142,7 @@
 .admin-assessment-values > div { min-width: 0; background: #f1f4ea; border: 1px solid #e0e7d9; border-radius: 7px; padding: .4rem .5rem; }
 .admin-assessment-values dt { font-size: .72rem; color: var(--ad-muted); }
 .admin-assessment-values dd { margin: .13rem 0 0; font-size: .79rem; font-weight: 700; color: var(--ad-forest); overflow-wrap: anywhere; }
-.admin-costs { display: grid; gap: .64rem; margin: .85rem 0; }
-.admin-costs > div > div:first-child,.admin-compact-list li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
-.admin-costs > div > div:first-child { margin-bottom: .21rem; font-size: .82rem; }
-.admin-costs span { color: var(--ad-muted); }
+.admin-compact-list li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 .admin-compact-list li { margin: 0; border-top: 1px solid var(--ad-line); padding: .6rem 0; font-size: .84rem; }
 .admin-compact-list li:last-child { padding-bottom: .1rem; }
 .admin-compact-list li > div { display: grid; gap: .1rem; min-width: 0; }

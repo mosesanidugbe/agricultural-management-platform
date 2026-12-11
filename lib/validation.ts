@@ -1,10 +1,16 @@
 import { z } from 'zod'
-import { activityKinds, assessmentChoices, type AssessmentField } from './contracts'
+import { activityKinds, assessmentChoices, inputUnits, type AssessmentField } from './contracts'
 export const id=z.uuid()
 const text=(max:number)=>z.string().trim().min(1,'Enter a value.').max(max)
 const optionalText=(max:number)=>z.string().trim().max(max)
 const date=z.iso.date().refine(value=>value>='2000-01-01'&&value<='2100-12-31','Enter a date from 2000 through 2100.')
 const email=z.email().max(254)
+const inputMovement={action:z.literal('input.record'),plotId:id,itemId:id,date,notes:optionalText(500),
+  quantity:z.number().min(.001).max(1_000_000).refine(n=>/^\d+(?:\.\d{1,3})?$/.test(String(n)),'Use up to three decimal places.') }
+const inputRecord=z.discriminatedUnion('kind',[
+  z.object({...inputMovement,kind:z.literal('acquired'),cycleId:id.optional()}).strict(),
+  z.object({...inputMovement,kind:z.literal('applied'),cycleId:id}).strict(),
+])
 export const loginSchema=z.object({email,password:z.string().min(1).max(128)}).strict()
 export const commandSchema=z.discriminatedUnion('action',[
   z.object({action:z.literal('user.create'),name:text(120),email,role:z.enum(['customer','manager']),password:z.string().min(12,'Use at least 12 characters.').max(128)}).strict(),
@@ -19,7 +25,8 @@ export const commandSchema=z.discriminatedUnion('action',[
   z.object({action:z.literal('cycle.planting'),cycleId:id,plantingDate:date}).strict(),
   z.object({action:z.literal('cycle.estimate'),cycleId:id,targetDate:date,reason:text(500)}).strict(),
   z.object({action:z.literal('cycle.complete'),cycleId:id,completedDate:date}).strict(),
-  z.object({action:z.literal('expense.add'),cycleId:id,date,label:text(160),category:text(80),amountNgn:z.number().min(.01).max(100_000_000_000)}).strict(),
+  z.object({action:z.literal('input.create'),plotId:id,name:text(120),unit:z.enum(inputUnits)}).strict(),
+  inputRecord,
   z.object({action:z.literal('task.create'),plotId:id,title:text(160),dueDate:date}).strict(),
   z.object({action:z.literal('task.toggle'),taskId:id,complete:z.boolean()}).strict(),
   z.object({action:z.literal('report.generate'),customerId:id,plotId:id,title:text(160)}).strict(),

@@ -1,6 +1,6 @@
 import type { PoolClient, QueryResultRow } from 'pg'
 import type {
-  Activity, ActivityInput, Allocation, Assignment, Audit, Branding, Command, Cycle, Expense, Farm, Notification,
+  Activity, ActivityInput, Allocation, Assignment, Audit, Branding, Command, Cycle, Farm, InputItem, InputMovement, Notification,
   Observation, ObservationInput, Person, Plot, Principal, Report, ReportDocument, Role, ScheduleRevision, Snapshot, Task,
 } from './contracts'
 import { StoreError, transaction } from './db'
@@ -118,10 +118,15 @@ export async function getSnapshot(p: Principal, branding: Branding): Promise<Sna
       FROM cycle_estimate_revisions r JOIN cycles c ON (c.org_id,c.id)=(r.org_id,r.cycle_id)
       JOIN users u ON (u.org_id,u.id)=(r.org_id,r.actor_id)
       WHERE r.org_id=$1 AND ${cycleVisibility(p)} ORDER BY r.created_at DESC,r.id`,args)
-    const expenses = p.role === 'customer' ? [] : await many<Expense>(db,`SELECT e.id,e.cycle_id AS "cycleId",c.plot_id AS "plotId",
-      e.expense_date::text AS date,e.label,e.category,e.amount_ngn::float8 AS "amountNgn"
-      FROM expenses e JOIN cycles c ON (c.org_id,c.id)=(e.org_id,e.cycle_id)
-      WHERE e.org_id=$1 AND ${cycleVisibility(p)} ORDER BY e.expense_date DESC,e.id`,args)
+    const inputItems = p.role === 'customer' ? [] : await many<InputItem>(db,`SELECT i.id,i.plot_id AS "plotId",i.name,i.unit,
+      COALESCE(SUM(CASE WHEN m.kind='acquired' THEN m.quantity ELSE -m.quantity END),0)::float8 AS "onHand"
+      FROM input_items i LEFT JOIN input_movements m ON (m.org_id,m.plot_id,m.item_id)=(i.org_id,i.plot_id,i.id)
+      WHERE i.org_id=$1 AND ${plotVisibility(p,'i.plot_id')} GROUP BY i.id ORDER BY lower(i.name),i.id`,args)
+    const inputMovements = p.role === 'customer' ? [] : await many<InputMovement>(db,`SELECT m.id,m.item_id AS "itemId",
+      m.plot_id AS "plotId",m.cycle_id AS "cycleId",m.kind,m.movement_date::text AS date,
+      m.quantity::float8 AS quantity,m.notes,u.name AS "actorName"
+      FROM input_movements m JOIN users u ON (u.org_id,u.id)=(m.org_id,m.actor_id)
+      WHERE m.org_id=$1 AND ${plotVisibility(p,'m.plot_id')} ORDER BY m.movement_date DESC,m.created_at DESC,m.id`,args)
     const tasks = p.role === 'customer' ? [] : await many<Task>(db,`SELECT t.id,t.plot_id AS "plotId",t.title,t.due_date::text AS "dueDate",t.complete
       FROM tasks t WHERE t.org_id=$1 AND ${plotVisibility(p,'t.plot_id')} ORDER BY t.complete,t.due_date,t.id`,args)
     const reports = p.role === 'manager' ? [] : await many<Report>(db,`SELECT ${reportColumns} FROM reports r WHERE r.org_id=$1
@@ -132,7 +137,7 @@ export async function getSnapshot(p: Principal, branding: Branding): Promise<Sna
       to_char(x.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt"
       FROM audit x JOIN users u ON (u.org_id,u.id)=(x.org_id,x.actor_id) WHERE x.org_id=$1
       ORDER BY x.created_at DESC,x.id LIMIT 200`,args)
-    return {branding,me,users,farms,plots,allocations,assignments,cycles,observations,revisions,activities,expenses,tasks,reports,notifications,audit}
+    return {branding,me,users,farms,plots,allocations,assignments,cycles,observations,revisions,activities,inputItems,inputMovements,tasks,reports,notifications,audit}
   },true)
 }
 
@@ -450,17 +455,54 @@ export async function runCommand(p: Principal,cmd: Command,passwordHash?: string
         const laterObservation = await one(db,`SELECT 1 FROM cycle_observations
           WHERE org_id=$1 AND cycle_id=$2 AND observed_on>$3 LIMIT 1`,[p.orgId,c.id,cmd.completedDate])
         if (laterObservation) return invalid('Actual completion cannot predate a recorded crop observation.')
+        const laterApplication = await one(db,`SELECT 1 FROM input_movements
+          WHERE org_id=$1 AND plot_id=$2 AND cycle_id=$3 AND kind='applied' AND movement_date>$4 LIMIT 1`,
+          [p.orgId,c.plotId,c.id,cmd.completedDate])
+        if (laterApplication) return invalid('Actual completion cannot predate a recorded input application.')
         id = await rowId(db,`UPDATE cycles SET status='completed',completed_date=$3 WHERE org_id=$1 AND id=$2 RETURNING id`,
           [p.orgId,c.id,cmd.completedDate])
         detail = `Recorded ${c.crop} cycle completion on ${cmd.completedDate}.`
         break
       }
-      case 'expense.add': {
-        const c = await fieldCycle(db,p,cmd.cycleId,true)
-        validateNotBefore(cmd.date,c.startDate,'An expense date cannot be before the crop cycle starts.')
-        id = await rowId(db,`INSERT INTO expenses(org_id,cycle_id,expense_date,label,category,amount_ngn)
-          VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,[p.orgId,c.id,cmd.date,cmd.label,cmd.category,cmd.amountNgn])
-        detail = `Recorded a ${cmd.category} expense on the ${c.crop} cycle.`
+      case 'input.create': {
+        const plot = await scopedPlot(db,p,cmd.plotId,true)
+        const item = await one(db,`SELECT 1 FROM input_items WHERE org_id=$1 AND plot_id=$2 AND lower(name)=lower($3)`,
+          [p.orgId,plot.id,cmd.name])
+        if (item) return conflict('An input with that name already exists on this plot.')
+        id = await rowId(db,`INSERT INTO input_items(org_id,plot_id,name,unit) VALUES($1,$2,$3,$4) RETURNING id`,
+          [p.orgId,plot.id,cmd.name,cmd.unit])
+        detail = `Added input ${cmd.name} to plot ${plot.code}.`
+        break
+      }
+      case 'input.record': {
+        // Serialize writes for a plot and recheck manager assignment after taking the lock.
+        const plot = await scopedPlot(db,p,cmd.plotId,true)
+        const item = await one<Pick<InputItem,'name'|'unit'>>(db,`SELECT name,unit FROM input_items
+          WHERE org_id=$1 AND plot_id=$2 AND id=$3`,[p.orgId,plot.id,cmd.itemId])
+        if (!item) return missing()
+        await validateNotFuture(db,cmd.date,'An input record cannot have a future date.')
+        if (cmd.cycleId) {
+          const cycle = await one<Cycle>(db,`SELECT ${cycleColumns} FROM cycles c WHERE c.org_id=$1 AND c.plot_id=$2 AND c.id=$3`,
+            [p.orgId,plot.id,cmd.cycleId])
+          if (!cycle) return missing()
+          validateNotBefore(cmd.date,cycle.startDate,'An input record cannot predate its selected crop cycle.')
+          if (cmd.kind === 'applied' && cycle.completedDate && cmd.date > cycle.completedDate) {
+            return invalid('An application date cannot be after the crop cycle was completed.')
+          }
+        }
+        id = await rowId(db,`INSERT INTO input_movements(org_id,plot_id,item_id,cycle_id,kind,movement_date,quantity,notes,actor_id)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+          [p.orgId,plot.id,cmd.itemId,cmd.cycleId ?? null,cmd.kind,cmd.date,cmd.quantity,cmd.notes,p.id])
+        if (cmd.kind === 'applied') {
+          // Use exact numeric quantities; a backdated application must not make any day's closing balance negative.
+          const shortage = await one(db,`SELECT 1 FROM (
+            SELECT SUM(SUM(CASE WHEN kind='acquired' THEN quantity ELSE -quantity END))
+              OVER (ORDER BY movement_date) AS stock
+            FROM input_movements WHERE org_id=$1 AND plot_id=$2 AND item_id=$3 GROUP BY movement_date
+          ) ledger WHERE stock<0 LIMIT 1`,[p.orgId,plot.id,cmd.itemId])
+          if (shortage) return conflict('Not enough stock on the selected date or a later recorded date. Check the input history.')
+        }
+        detail = `${cmd.kind === 'acquired' ? 'Acquired' : 'Applied'} ${cmd.quantity} ${item.unit} of ${item.name} on plot ${plot.code}.`.slice(0,400)
         break
       }
       case 'task.create': {

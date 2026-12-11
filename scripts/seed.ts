@@ -94,8 +94,16 @@ async function seed() {
     ]
     for(const [cycle,offset,assessment,notes,visible] of conditions)await db.query('INSERT INTO cycle_observations(org_id,cycle_id,kind,observed_on,assessment,notes,customer_visible,actor_id) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8)',[org.id,cycle,'assessment',day(offset),JSON.stringify(assessment),notes,visible,manager])
     await db.query('INSERT INTO cycle_estimate_revisions(org_id,cycle_id,previous_date,new_date,reason,actor_id) VALUES($1,$2,$3,$4,$5,$6)',[org.id,c5,day(-9),day(-3),'The team revised the estimate after a field visit and checked availability of harvesting staff.',manager])
-    for(const [cycle,when,label,category,amount] of [[c1,-25,'Drip line connectors','Irrigation',23500],[c1,-14,'Stakes and twine','Inputs',42000],[c3,-13,'Nursery trays','Inputs',16000],[c2,-8,'Sorting and grading','Labour',29500],[c1,-2,'Replacement emitters','Irrigation',13500],[c4,-5,'Field crew transport','Logistics',17000]] as const){
-      await db.query('INSERT INTO expenses(org_id,cycle_id,expense_date,label,category,amount_ngn) VALUES($1,$2,$3,$4,$5,$6)',[org.id,cycle,day(when),label,category,amount])
+    for(const [plot,cycle,name,unit,actor,received,applied,when] of [
+      [p1,c1,'Compost','kg',manager,80,22.5,-8],
+      [p1,c1,'Tomato stakes','units',manager,120,90,-14],
+      [p2,c3,'Habanero seedlings','units',manager,180,160,-19],
+      [p5,c4,'Cassava cuttings','units',otherManager,200,150,-56],
+    ] as const){
+      const item=await uuid(db,'INSERT INTO input_items(org_id,plot_id,name,unit) VALUES($1,$2,$3,$4)',[org.id,plot,name,unit])
+      await db.query(`INSERT INTO input_movements(org_id,plot_id,item_id,cycle_id,kind,movement_date,quantity,actor_id)
+        VALUES($1,$2,$3,NULL,'acquired',$5,$6,$8),($1,$2,$3,$4,'applied',$7,$9,$8)`,
+        [org.id,plot,item,cycle,day(when-2),received,day(when),actor,applied])
     }
     for(const [plot,title,due,done] of [[p1,'Inspect tomato support lines',2,false],[p2,'Record chilli stand count',1,false],[p1,'Flush drip lines',-4,true],[p5,'Weed cassava access rows',3,false]] as const){
       await db.query('INSERT INTO tasks(org_id,plot_id,title,due_date,complete) VALUES($1,$2,$3,$4,$5)',[org.id,plot,title,day(due),done])

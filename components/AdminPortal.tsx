@@ -2,8 +2,8 @@
 
 import { useState, type FormEvent, type ReactNode } from 'react'
 import {
-  Activity as ActivityIcon, ArrowDownToLine, ArrowRight, CalendarDays, Camera, Check, CircleDollarSign,
-  ClipboardList, FileText, Grid2X2, Layers, MapPin, Plus, RefreshCw, ShieldCheck, Sprout, UserRoundPlus, Users, Wheat, X,
+  Activity as ActivityIcon, ArrowDownToLine, ArrowRight, CalendarDays, Camera, Check,
+  ClipboardList, FileText, Grid2X2, Layers, MapPin, Package, Plus, RefreshCw, ShieldCheck, Sprout, UserRoundPlus, Users, Wheat, X,
 } from 'lucide-react'
 import {
   activityKinds, arrangements, assessmentFieldLabels, assessmentLabel, type Activity, type Allocation,
@@ -11,6 +11,7 @@ import {
   type ScheduleRevision, type Snapshot,
 } from '../lib/contracts'
 import { productionTimeline } from '../lib/production-timeline'
+import { InputLedger } from './InputLedger'
 import { CropCycleBadge, ProductionTimeline } from './ProductionTimeline'
 import { Empty, Feedback, Metric, PageHead, Pill, PortalShell, SectionHead, usePortal } from './ui'
 import './admin.css'
@@ -31,7 +32,6 @@ const shortDate = new Intl.DateTimeFormat('en-NG', { timeZone: 'UTC', day: 'nume
 const prettyDate = new Intl.DateTimeFormat('en-NG', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'short', year: 'numeric' })
 const dateTime = new Intl.DateTimeFormat('en-NG', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const numbers = new Intl.NumberFormat('en-NG', { maximumFractionDigits: 2 })
-const currency = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 })
 const getText = (f: FormData, key: string) => String(f.get(key) ?? '').trim()
 // Date-only authorization uses the PostgreSQL transaction's UTC calendar.
 const today = () => new Date().toISOString().slice(0, 10)
@@ -463,8 +463,8 @@ function Operations({ data, refresh, busy }: { data: Snapshot; refresh: () => Pr
   const observations = data.observations.filter(o => plotIds.has(o.plotId))
   const singleHistory = cycles.some(c => c.id === historyCycle) ? historyCycle : ''
   const revisions = data.revisions.filter(r => plotIds.has(r.plotId) && (!singleHistory || r.cycleId === singleHistory))
-  const expenses = data.expenses.filter(e => plotIds.has(e.plotId))
-  const spend = expenses.reduce((sum, e) => sum + e.amountNgn, 0)
+  const inputItems = data.inputItems.filter(item => plotIds.has(item.plotId))
+  const inputMovements = data.inputMovements.filter(movement => plotIds.has(movement.plotId))
   const harvest = logs.activities.filter(a => a.kind === 'harvest')
   const totals = harvest.reduce((sum, a) => sum + (a.harvestKg ?? 0), 0)
   const cycleName = new Map(cycles.map(c => [c.id, c.crop]))
@@ -473,9 +473,6 @@ function Operations({ data, refresh, busy }: { data: Snapshot; refresh: () => Pr
     counts[productionTimeline(cycle).state]++
     return counts
   }, { upcoming:0, scheduled:0, overdue:0, completed:0, unavailable:0 })
-  const expenseTotals = new Map<string, number>()
-  for (const e of expenses) expenseTotals.set(e.category, (expenseTotals.get(e.category) ?? 0) + e.amountNgn)
-  const categories = [...expenseTotals].sort((a,b) => b[1] - a[1])
   return (
     <>
       <PageHead eyebrow="Field desk · Monitoring" title="Farm operations" description="Track the growing calendar, review what the field team observed, and reconcile recorded inputs and harvests." action={<button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void refresh()}><RefreshCw size={16} /> {busy ? "Refreshing…" : "Refresh operations"}</button>} />
@@ -483,7 +480,7 @@ function Operations({ data, refresh, busy }: { data: Snapshot; refresh: () => Pr
       <div className="metric-grid admin-metrics">
         <Metric label="Crop cycles" value={numbers.format(cycles.length)} detail={stateCounts.overdue + ' past estimated harvest'} icon={Sprout} />
         <Metric label="Field entries" value={numbers.format(logs.activities.length + observations.length)} detail={observations.length + ' stage and assessment entries'} icon={ActivityIcon} />
-        <Metric label="Recorded expenses" value={currency.format(spend)} detail={expenses.length + ' input and expense entries'} icon={CircleDollarSign} />
+        <Metric label="Tracked inputs" value={numbers.format(inputItems.length)} detail={inputMovements.length + ' acquisition and application records'} icon={Package} />
         <Metric label="Recorded harvest" value={numbers.format(totals) + ' kg'} detail={harvest.length + ' harvest entries'} icon={Wheat} />
       </div>
       <section className="panel">
@@ -509,9 +506,8 @@ function Operations({ data, refresh, busy }: { data: Snapshot; refresh: () => Pr
       </section>
       <div className="admin-analytics">
         <section className="panel">
-          <SectionHead title="Expense breakdown" description="Recorded NGN costs, grouped by category" />
-          {categories.length ? <div className="admin-costs">{categories.map(([name, amount]) => <div key={name}><div><strong>{name}</strong><span>{currency.format(amount)}</span></div><div className="admin-plan-track" aria-hidden="true"><span data-plan="GROW" style={{width: (spend ? amount / spend * 100 : 0) + '%'}} /></div></div>)}</div> : <Empty title="No recorded expenses" description="Input costs logged by field managers will appear here." />}
-          {expenses.length > 0 && <ul className="admin-compact-list" aria-label="Latest expense entries">{newest(expenses).slice(0,6).map(e => <li key={e.id}><div><strong>{e.label}</strong><span>{e.category} · {humanDate(e.date)}</span></div><b>{currency.format(e.amountNgn)}</b></li>)}</ul>}
+          <SectionHead title="Inputs" description="Stock by plot and the field team’s acquisition and application records." />
+          <InputLedger data={data} plotIds={plotIds} />
         </section>
         <section className="panel">
           <SectionHead title="Harvest ledger" description="Actual recorded weights only" />
@@ -537,7 +533,7 @@ function Reports({ data, send, busy }: PanelProps) {
   return (
     <>
       <PageHead eyebrow="Reporting · Customer transparency" title="Farm reports" description="Generate a dated PDF snapshot for a customer and their allocated plot." action={<button className="btn btn-primary" type="button" disabled={!availableCustomers.length} onClick={() => setEditor(true)}><Plus size={17} /> New report</button>} />
-      {editor && <Editor title="New customer report" description="Snapshots include authorized, customer-visible data. Internal notes and expenses are excluded." onClose={close}>
+      {editor && <Editor title="New customer report" description="Snapshots include authorized, customer-visible data. Internal notes and inventory records are excluded." onClose={close}>
         <form onSubmit={e => void submit(e, f => ({ action: 'report.generate', customerId: customer, plotId: getText(f,'plot'), title: getText(f,'title') }), 'Report generated and available to the customer.')}>
           <div className="form-grid">
             <label className="field">Customer<select aria-label="Customer" name="customer" value={customer} onChange={e => setCustomer(e.target.value)} required><option value="" disabled>Choose a customer</option>{availableCustomers.map(u => <option value={u.id} key={u.id}>{u.name}</option>)}</select></label>

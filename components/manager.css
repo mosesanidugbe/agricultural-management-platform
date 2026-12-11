@@ -77,14 +77,14 @@
 .fm-plot h3 { margin: .6rem 0 .1rem; font-size: 1rem; font-weight: 750; color: #20352c; overflow-wrap: anywhere; }
 .fm-plot p { margin: .15rem 0; color: #526b5c; font-size: .8rem; line-height: 1.45; overflow-wrap: anywhere; }
 .fm-plot-foot { border-top: 1px solid #e1e7db; margin-top: .69rem; padding-top: .23rem; }
-.fm-task-list, .fm-expense-list { list-style: none; margin: 0; padding: 0; }
-.fm-task, .fm-expense-list li {
+.fm-task-list { list-style: none; margin: 0; padding: 0; }
+.fm-task {
   display: flex; align-items: center; min-width: 0; min-height: 61px; gap: .6rem; padding: .45rem .15rem;
   border-bottom: 1px solid #e1e6db;
 }
-.fm-task:last-child, .fm-expense-list li:last-child { border-bottom: 0; }
-.fm-task strong, .fm-expense-list strong { display: block; font-size: .9rem; color: #20352c; overflow-wrap: anywhere; }
-.fm-task small, .fm-expense-list small { display: block; margin-top: .2rem; color: #526b5c; font-size: .74rem; overflow-wrap: anywhere; }
+.fm-task:last-child { border-bottom: 0; }
+.fm-task strong { display: block; font-size: .9rem; color: #20352c; overflow-wrap: anywhere; }
+.fm-task small { display: block; margin-top: .2rem; color: #526b5c; font-size: .74rem; overflow-wrap: anywhere; }
 .fm-task-button {
   width: 42px; height: 42px; flex: 0 0 42px; display: inline-grid; place-items: center; cursor: pointer;
   background: #f4f6ee; border: 1px solid #dbe4d8; border-radius: 10px; color: #2e5b44;
@@ -149,14 +149,6 @@
 .fm-glyph-irrigation { background: #e9f0ef; border-color: #d9e7e6; color: #32666a; }
 .fm-glyph-incident { background: #f7e9df; border-color: #eee0d6; color: #7f4839; }
 .fm-glyph-harvest { background: #f7edcc; border-color: #eee2b9; color: #6a562b; }
-.fm-expense-total {
-  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
-  background: #edf2e7; border: 1px solid #dce5d8; color: #2e5741; border-radius: 12px; padding: .75rem;
-  font-size: .83rem; font-weight: 600;
-}
-.fm-expense-total strong { margin-left: auto; font-size: 1.18rem; font-variant-numeric: tabular-nums; }
-.fm-expense-list li { justify-content: space-between; }
-.fm-expense-list b { font-size: .86rem; color: #20352c; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1080px) {
   .fm-overview { grid-template-columns: minmax(0, 1fr); }

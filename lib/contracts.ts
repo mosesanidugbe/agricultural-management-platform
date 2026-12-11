@@ -11,7 +11,14 @@ export type Allocation = { id:string; customerId:string; plotId:string; kind:Arr
 export type Assignment = { managerId:string; plotId:string }
 export type Cycle = { id:string; plotId:string; crop:string; variety:string; startDate:string; plantingDate:string|null; targetDate:string|null; completedDate:string|null; status:CycleStatus }
 export type Activity = { id:string; cycleId:string; plotId:string; kind:ActivityKind; date:string; title:string; notes:string; customerVisible:boolean; harvestKg:number|null; photoId:string|null; actorName:string }
-export type Expense = { id:string; cycleId:string; plotId:string; date:string; label:string; category:string; amountNgn:number }
+export const inputUnits = ['kg', 'g', 'L', 'mL', 'units', 'bags', 'packs'] as const
+export type InputUnit = typeof inputUnits[number]
+export type InputKind = 'acquired' | 'applied'
+export type InputItem = { id:string; plotId:string; name:string; unit:InputUnit; onHand:number }
+export type InputMovement = {
+  id:string; itemId:string; plotId:string; cycleId:string|null; kind:InputKind; date:string;
+  quantity:number; notes:string; actorName:string;
+}
 export type Task = { id:string; plotId:string; title:string; dueDate:string; complete:boolean }
 export type Report = { id:string; customerId:string; plotId:string; title:string; generatedAt:string }
 export type Notification = { id:string; title:string; detail:string; createdAt:string; read:boolean }
@@ -33,7 +40,7 @@ export type Observation=ObservationCommon & {id:string; plotId:string; createdAt
  {kind:'stage';stageKey:string;stageLabel:string;assessment:null} | {kind:'assessment';stageKey:null;stageLabel:null;assessment:Assessment}
 )
 export type ScheduleRevision={id:string;cycleId:string;plotId:string;previousDate:string|null;newDate:string;reason:string;actorName:string;createdAt:string}
-export type Snapshot = { branding:Branding; me:Person; users:Person[]; farms:Farm[]; plots:Plot[]; allocations:Allocation[]; assignments:Assignment[]; cycles:Cycle[]; observations:Observation[]; revisions:ScheduleRevision[]; activities:Activity[]; expenses:Expense[]; tasks:Task[]; reports:Report[]; notifications:Notification[]; audit:Audit[] }
+export type Snapshot = { branding:Branding; me:Person; users:Person[]; farms:Farm[]; plots:Plot[]; allocations:Allocation[]; assignments:Assignment[]; cycles:Cycle[]; observations:Observation[]; revisions:ScheduleRevision[]; activities:Activity[]; inputItems:InputItem[]; inputMovements:InputMovement[]; tasks:Task[]; reports:Report[]; notifications:Notification[]; audit:Audit[] }
 export type ActivityInput = { cycleId:string; kind:ActivityKind; date:string; title:string; notes:string; customerVisible:boolean; harvestKg?:number }
 export type Command =
  | { action:'user.create'; name:string; email:string; role:'customer'|'manager'; password:string }
@@ -47,7 +54,9 @@ export type Command =
  | { action:'cycle.planting'; cycleId:string; plantingDate:string }
  | { action:'cycle.estimate'; cycleId:string; targetDate:string; reason:string }
  | { action:'cycle.complete'; cycleId:string; completedDate:string }
- | { action:'expense.add'; cycleId:string; date:string; label:string; category:string; amountNgn:number }
+ | { action:'input.create'; plotId:string; name:string; unit:InputUnit }
+ | ({ action:'input.record'; plotId:string; itemId:string; date:string; quantity:number; notes:string } &
+    ({kind:'acquired'; cycleId?:string} | {kind:'applied'; cycleId:string}))
  | { action:'task.create'; plotId:string; title:string; dueDate:string }
  | { action:'task.toggle'; taskId:string; complete:boolean }
  | { action:'report.generate'; customerId:string; plotId:string; title:string }

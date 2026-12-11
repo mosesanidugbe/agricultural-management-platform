@@ -44,3 +44,43 @@ test('003 preserves legacy records and original values without inventing actual 
     assert.equal((await db.query("SELECT payload->'cycles'->0->>'progress' AS p FROM reports WHERE id=$1",[legacy.report_id])).rows[0].p,'67')
   }finally{await db.query('ROLLBACK').catch(()=>undefined);await db.end()}
 })
+
+test('004 removes legacy financial records only and starts an empty quantity ledger',{skip:!database},async()=>{
+  const db=new Client({connectionString:database})
+  await db.connect()
+  try{
+    await db.query('BEGIN')
+    const schema='inputs_upgrade_'+randomBytes(8).toString('hex')
+    await db.query('CREATE SCHEMA '+schema)
+    await db.query('SET LOCAL search_path TO '+schema+',public')
+    const sql=async(name:string)=>db.query(await readFile(new URL('../db/'+name,import.meta.url),'utf8'))
+    for(const name of ['001_core.sql','002_login.sql','003_production_timeline.sql']) await sql(name)
+    const {rows:[fixture]}=await db.query(`WITH
+      org AS (INSERT INTO orgs(slug,name) VALUES('inputs-legacy','Inputs migration fixture') RETURNING id),
+      farm AS (INSERT INTO farms(org_id,name,location) SELECT id,'Test','Fictional' FROM org RETURNING id,org_id),
+      plot AS (INSERT INTO plots(org_id,farm_id,name,code,area_ha)
+        SELECT org_id,id,'Test plot','TEST-01',1 FROM farm RETURNING id,org_id),
+      staff AS (INSERT INTO users(org_id,name,email,role,password_hash)
+        SELECT id,'Test Manager','manager@example.test','manager','non-login testing value' FROM org RETURNING id,org_id),
+      cycle AS (INSERT INTO cycles(org_id,plot_id,crop,start_date,planting_date,target_date)
+        SELECT org_id,id,'Maize','2025-04-01','2025-04-02','2025-08-01' FROM plot RETURNING id,org_id),
+      finance AS (INSERT INTO expenses(org_id,cycle_id,expense_date,label,category,amount_ngn)
+        SELECT org_id,id,'2025-04-01','Compost 4 bags','Inputs',5000 FROM cycle RETURNING id),
+      event AS (INSERT INTO activities(org_id,cycle_id,kind,activity_date,title,actor_id)
+        SELECT cycle.org_id,cycle.id,'fertilization','2025-04-10','Compost applied',staff.id FROM cycle JOIN staff USING(org_id) RETURNING id),
+      task AS (INSERT INTO tasks(org_id,plot_id,title,due_date)
+        SELECT org_id,id,'Inspect field','2025-04-13' FROM plot RETURNING id),
+      log AS (INSERT INTO audit(org_id,actor_id,action,detail) SELECT org_id,id,actions.action,'Test entry'
+        FROM staff CROSS JOIN (VALUES ('expense.add'),('activity.create')) AS actions(action) RETURNING id)
+      SELECT cycle.id AS cycle_id,event.id AS activity_id,task.id AS task_id FROM cycle CROSS JOIN finance CROSS JOIN event CROSS JOIN task`)
+    await sql('004_quantities_only.sql')
+    assert.equal((await db.query("SELECT to_regclass('expenses') AS t")).rows[0].t,null)
+    assert.deepEqual((await db.query('SELECT action FROM audit')).rows,[{action:'activity.create'}])
+    assert.equal((await db.query('SELECT 1 FROM activities WHERE id=$1',[fixture.activity_id])).rowCount,1)
+    assert.equal((await db.query('SELECT 1 FROM tasks WHERE id=$1',[fixture.task_id])).rowCount,1)
+    assert.deepEqual((await db.query('SELECT planting_date::text,target_date::text FROM cycles WHERE id=$1',[fixture.cycle_id])).rows,
+      [{planting_date:'2025-04-02',target_date:'2025-08-01'}])
+    assert.equal((await db.query('SELECT 1 FROM input_items')).rowCount,0)
+    assert.equal((await db.query('SELECT 1 FROM input_movements')).rowCount,0)
+  }finally{await db.query('ROLLBACK').catch(()=>undefined);await db.end()}
+})
