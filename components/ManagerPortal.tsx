@@ -13,7 +13,7 @@ import {
 } from '../lib/contracts'
 import { stagesForCrop } from '../lib/crop-stages'
 import { farmToday } from '../lib/production-timeline'
-import { ProductionTimeline } from './ProductionTimeline'
+import { CropCycleBadge, ProductionTimeline } from './ProductionTimeline'
 import { Empty, Feedback, Metric, PageHead, Pill, PortalShell, SectionHead, usePortal } from './ui'
 import './manager.css'
 
@@ -24,7 +24,6 @@ const tabs = [
   { id: 'work', label: 'Tasks & inputs', icon: ClipboardList },
 ]
 const kindIcons = { planting: Sprout, irrigation: Droplet, fertilization: Leaf, harvest: Wheat, incident: Flag, observation: NotebookPen }
-const statusLabels = { planned: 'Planned', active: 'Active', completed: 'Completed' }
 const ngn = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 })
 const shortNumber = new Intl.NumberFormat('en-NG', { maximumFractionDigits: 2 })
 const dateFmt = new Intl.DateTimeFormat('en-NG', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -50,17 +49,20 @@ function Field({ children, label, full, hint }: { children: ReactNode; label: st
   </label>
 }
 
-function Editor({ title, description, children, onClose }: { title: string; description?: string; children: ReactNode; onClose: () => void }) {
+function Editor({ title, description, children, onClose, badge }: { title: string; description?: string; children: ReactNode; onClose: () => void; badge?: ReactNode }) {
   const anchor = useRef<HTMLElement>(null)
   useEffect(() => {
     anchor.current?.scrollIntoView({ block: 'start', behavior: 'instant' })
     anchor.current?.focus({ preventScroll: true })
   }, [])
   return <section className="panel fm-editor" aria-label={title} ref={anchor} tabIndex={-1}>
-    <div className="fm-editor-head">
+    <header className="fm-editor-head">
       <SectionHead title={title} description={description} />
-      <button className="fm-icon-btn" type="button" onClick={onClose} aria-label={'Close ' + title.toLowerCase()}><X size={19} /></button>
-    </div>
+      <div className="fm-editor-tools">
+        {badge}
+        <button className="fm-icon-btn" type="button" onClick={onClose} aria-label={'Close ' + title.toLowerCase()}><X size={19} /></button>
+      </div>
+    </header>
     {children}
   </section>
 }
@@ -116,13 +118,12 @@ function historyFor(events: Observation[], cycleId: string) {
 }
 
 function CycleItem({ cycle, plot, observations, onOpen, onLog }: { cycle: Cycle; plot?: Plot; observations: Observation[]; onOpen: () => void; onLog?: () => void }) {
-  const tone = cycle.status === 'active' ? 'green' : cycle.status === 'planned' ? 'amber' : 'neutral'
   const stage = historyFor(observations, cycle.id).find((event) => event.kind === 'stage')
   return <article className="fm-cycle-card">
     <div className="fm-cycle-heading">
       <span className="fm-glyph"><Sprout size={19} aria-hidden="true" /></span>
       <div className="fm-cycle-caption"><strong>{cycle.crop}</strong><small>{plot?.code ?? 'Plot'}{cycle.variety ? ' · ' + cycle.variety : ''}</small></div>
-      <Pill tone={tone}>{statusLabels[cycle.status]}</Pill>
+      <CropCycleBadge cycle={cycle} />
     </div>
     <div className="fm-cycle-timeline"><ProductionTimeline cycle={cycle} compact /></div>
     <div className="fm-stage-current">
@@ -403,7 +404,7 @@ function UpdateCycle({ cycle, portal, onClose }: { cycle: Cycle; portal: Portal;
   const closed = cycle.status === 'completed' && Boolean(cycle.completedDate)
   const done = () => setMode(null)
   const choose = (next: CycleAction) => () => setMode(next)
-  return <Editor title={cycle.crop + ' cycle details'} description="The timeline tracks time. Observations are recorded separately by the field team." onClose={onClose}>
+  return <Editor title={cycle.crop + ' cycle details'} description="The timeline tracks time. Observations are recorded separately by the field team." onClose={onClose} badge={<CropCycleBadge cycle={cycle} />}>
     <div className="stack fm-cycle-details">
       {!mode ? <Feedback notice={portal.notice} /> : null}
       <div className="fm-detail-grid">

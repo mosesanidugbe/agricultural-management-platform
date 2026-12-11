@@ -143,11 +143,10 @@ td{font-size:13px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
 
 .production-timeline{min-width:0;border:1px solid #d9e2d4;background:#f2f5ed;padding:13px;border-radius:11px;display:grid;gap:10px;color:var(--ink)}
-.production-heading,.production-progress-label{display:flex;justify-content:space-between;align-items:center;gap:7px;font-size:12px}
-.production-status{padding:3px 7px;border-radius:99px;background:#e2eddf;color:#2f563f;font-size:10px;font-weight:780;text-align:center}
+.production-heading{font-size:12px}
+.production-progress-label{display:flex;justify-content:space-between;align-items:center;gap:7px;font-size:12px}
+.crop-cycle-badge{display:inline-flex;min-width:0;max-width:100%}
 .production-overdue{background:#fcf7e9;border-color:#e9dab0}
-.production-overdue .production-status{background:#f5e6bd;color:#73501c}
-.production-unavailable .production-status,.production-upcoming .production-status{background:#e9ede5;color:#45594b}
 .production-progress-label{font-size:11px;color:var(--muted);line-height:1.2}
 .production-progress-label strong{color:var(--ink);font-size:13px}
 .production-timeline progress{display:block;width:100%;height:7px;border:0;border-radius:8px;overflow:hidden;appearance:none;background:#dce6db;color:var(--brand)}

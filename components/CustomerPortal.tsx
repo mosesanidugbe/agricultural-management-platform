@@ -5,7 +5,7 @@ import { ArrowDownToLine, ArrowRight, ArrowUpRight, Bell, Camera, Check, Clipboa
 import { useState, type FormEvent } from 'react'
 import { activityKinds, arrangements, assessmentFieldLabels, assessmentLabel, type Activity, type ActivityKind, type Allocation, type Assessment, type AssessmentField, type Cycle, type Observation, type Snapshot } from '../lib/contracts'
 import { Empty, Feedback, Metric, PageHead, Pill, PortalShell, SectionHead, usePortal } from './ui'
-import { ProductionTimeline } from './ProductionTimeline'
+import { CropCycleBadge, ProductionTimeline } from './ProductionTimeline'
 import './customer.css'
 
 const tabs = [
@@ -39,7 +39,6 @@ const dateLabel = (input: string) => {
 const areas = (value: number) => units.format(value) + ' ha'
 const kilograms = (value: number) => units.format(value) + ' kg'
 const assessmentFields = Object.keys(assessmentFieldLabels) as AssessmentField[]
-const cycleStatusLabels = { planned: 'Planned', active: 'Active cycle', completed: 'Completed' } as const
 
 type JournalEntry = { source: 'activity'; record: Activity } | { source: 'observation'; record: Observation }
 type JournalKind = ActivityKind | 'stage_observation' | 'field_assessment'
@@ -93,7 +92,7 @@ function CropTimelineCard({ cycle, observations, plotCode, compact = false }: { 
           <h3>{cycle.crop}</h3>
           <p>{[cycle.variety, plotCode].filter(Boolean).join(' · ') || 'Crop cycle'}</p>
         </div>
-        <Pill tone={cycle.status === 'active' ? 'green' : cycle.status === 'planned' ? 'amber' : 'neutral'}>{cycleStatusLabels[cycle.status]}</Pill>
+        <CropCycleBadge cycle={cycle} />
       </div>
       <div className="cust-crop-timeline"><ProductionTimeline cycle={cycle} compact={compact} /></div>
       <div className="cust-observed-stage">

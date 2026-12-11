@@ -1,15 +1,19 @@
 import type { Cycle } from '@/lib/contracts'
 import { productionTimeline,timelineDate } from '@/lib/production-timeline'
+import { cropCycleStatus } from '@/lib/crop-cycle-status'
+import { Pill } from './ui'
 
 const dateLabel=(value:string|null)=>timelineDate(value)
 const quantity=(value:number|null)=>value===null?'Not available':String(value)
+export function CropCycleBadge({cycle,asOf}:{cycle:Cycle;asOf?:string}){
+  const badge=cropCycleStatus(cycle,asOf)
+  return <span className="crop-cycle-badge" data-testid="crop-cycle-badge"><Pill tone={badge.tone}>{badge.label}</Pill></span>
+}
 export function ProductionTimeline({cycle,compact=false,asOf}:{cycle:Cycle;compact?:boolean;asOf?:string}){
   const model=productionTimeline(cycle,asOf)
   const label='Expected growing period elapsed'
-  const title=model.state==='overdue'?model.overdueDays+' '+(model.overdueDays===1?'day':'days')+' overdue':
-    model.state==='completed'?'Completed':model.state==='upcoming'?'Upcoming':model.state==='unavailable'?'Dates needed':'Within estimated window'
   return <section className={'production-timeline production-'+model.state+(compact?' production-compact':'')} aria-label={'Production timeline: '+cycle.crop}>
-    <div className="production-heading"><strong>Production timeline</strong><span className="production-status">{title}</span></div>
+    <strong className="production-heading">Production timeline</strong>
     {model.percent!==null&&<>
       <div className="production-progress-label"><span>{label}{model.state==='completed'?' at completion':''}</span><strong>{model.percent}%</strong></div>
       <progress value={model.percent} max={100} aria-label={label}/>

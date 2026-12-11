@@ -234,3 +234,5 @@
   .fm-detail-actions .btn { flex: 1 0 100%; justify-content: flex-start; }
   .fm-stage-current time { flex-basis: 100%; margin-inline-start: 0; }
 }
+
+.fm-editor-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; gap: .45rem; }

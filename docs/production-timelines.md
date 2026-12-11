@@ -23,3 +23,7 @@ Migration 003 leaves accounts, sessions, plot grants, original record start/targ
 - Estimate revisions require a reason and store the previous value, new value, author and time. Those internal notes are not shown to customers. A revised estimate changes the timeline, never the biological stage.
 - Stage options live in `lib/crop-stages.ts`: maize (including tasseling/silking and grain filling), tomatoes/peppers, cassava, and a generic fallback. Edit the profiles and aliases to support more crops. A stage is recorded only by staff for a dated observation; the saved label remains part of the history even if a profile label changes later.
 - Field assessments are qualitative, not instrument readings or diagnoses. “Not assessed” is distinct from “None observed.” Staff may attach a supported photo and choose what to share. Existing customer/plot grants still apply to all new observations, notifications and photo URLs. Downloadable reports show the elapsed schedule **as of the report date**, plus customer-visible observation history.
+
+## Crop card badges
+
+The card header shows one status. Completed (and Cancelled, if supported by a lifecycle) take precedence. Active cycles display Within estimated window or Overdue when their timeline can be calculated, and Active otherwise. An unplanted cycle with a valid plan shows Upcoming; an incomplete plan says Dates needed. The timeline itself shows dates and day counts, not a second badge. This presentation change requires no migration.

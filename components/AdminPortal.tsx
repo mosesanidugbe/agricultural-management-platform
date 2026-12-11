@@ -11,7 +11,7 @@ import {
   type ScheduleRevision, type Snapshot,
 } from '../lib/contracts'
 import { productionTimeline } from '../lib/production-timeline'
-import { ProductionTimeline } from './ProductionTimeline'
+import { CropCycleBadge, ProductionTimeline } from './ProductionTimeline'
 import { Empty, Feedback, Metric, PageHead, Pill, PortalShell, SectionHead, usePortal } from './ui'
 import './admin.css'
 
@@ -386,7 +386,7 @@ function CycleTable({ data, cycles, stateFilter }: { data: Snapshot; cycles: Cyc
       return <li key={cycle.id} data-schedule={timeline.state}>
         <header className="admin-cycle-head">
           <div><h3>{cycle.crop}</h3><p>{plots.get(cycle.plotId)?.code ?? 'Plot'} · {cycle.variety || 'Variety not set'}</p></div>
-          {timeline.state === 'overdue' && <Pill tone="danger">Past estimated harvest</Pill>}
+          <CropCycleBadge cycle={cycle} />
         </header>
         <div className="admin-cycle-body">
           <ProductionTimeline cycle={cycle} />

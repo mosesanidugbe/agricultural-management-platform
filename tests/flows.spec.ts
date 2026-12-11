@@ -180,6 +180,33 @@ test('each role fits desktop and phone layouts and renders its dedicated home',a
   }
 })
 
+test('crop cards show one status in the header and none in the timeline across all three portals',async({browser})=>{
+  const cases=[
+    {role:'customer',tab:'My plots',card:'.cust-crop',header:'.cust-crop-top'},
+    {role:'manager',tab:'Crop cycles',card:'.fm-cycle-card',header:'.fm-cycle-heading'},
+    {role:'admin',tab:'Operations',card:'.admin-cycle-list > li',header:'.admin-cycle-head'},
+  ]
+  for(const {role,tab,card,header} of cases){
+    const context=await browser.newContext({viewport:{width:390,height:844}})
+    const page=await context.newPage()
+    await uiLogin(page,role+'@demo.example')
+    await nav(page,tab)
+    for(const width of [320,1440]){
+      await page.setViewportSize({width,height:950})
+      for(const [crop,status] of [['Tomatoes (next sowing)','Upcoming'],['Tomatoes','Within estimated window'],['Maize','Overdue'],['Sweet peppers','Completed']]){
+        const cycle=page.locator(card).filter({has:page.getByText(crop,{exact:true})})
+        await expect(cycle.getByTestId('crop-cycle-badge')).toHaveCount(1)
+        await expect(cycle.locator(header).getByTestId('crop-cycle-badge')).toHaveText(status)
+        const timeline=cycle.getByRole('region',{name:'Production timeline: '+crop,exact:true})
+        await expect(timeline.getByTestId('crop-cycle-badge')).toHaveCount(0)
+        await expect(timeline.locator('.production-status')).toHaveCount(0)
+      }
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+    }
+    await context.close()
+  }
+})
+
 test('manager observes maize on mobile, revises with a reason, and customers see the time and observation separately',async({browser})=>{
   const manager=await browser.newContext({viewport:{width:390,height:844}}), customer=await browser.newContext(),
     other=await browser.newContext(), admin=await browser.newContext()
@@ -190,8 +217,13 @@ test('manager observes maize on mobile, revises with a reason, and customers see
   expect(original.stageLabel).toBe('Maturity')
   await nav(m,'Crop cycles')
   await b(m,'Open Maize cycle').click()
-  const timeline=m.getByRole('region',{name:'Maize cycle details',exact:true}).getByRole('region',{name:'Production timeline: Maize',exact:true})
-  await expect(timeline.getByText('3 days overdue',{exact:true})).toBeVisible()
+  const details=m.getByRole('region',{name:'Maize cycle details',exact:true})
+  const timeline=details.getByRole('region',{name:'Production timeline: Maize',exact:true})
+  const badge=details.getByTestId('crop-cycle-badge')
+  await expect(badge).toHaveCount(1)
+  await expect(details.locator('.fm-editor-head').getByTestId('crop-cycle-badge')).toHaveText('Overdue')
+  await expect(timeline.getByText(/Estimated harvest date passed 3 days ago/)).toBeVisible()
+  await expect(timeline.getByTestId('crop-cycle-badge')).toHaveCount(0)
   await expect(timeline.getByRole('progressbar',{name:'Expected growing period elapsed'})).toHaveAttribute('value','100')
   await b(m,'Record development stage').click()
   await label(m,'Observed stage').selectOption('harvesting')
@@ -215,7 +247,7 @@ test('manager observes maize on mobile, revises with a reason, and customers see
   await label(m,'Estimated harvest date').fill(next)
   await label(m,'Reason for revision').fill('Illustrative staffing change delayed the harvest window.')
   await b(m,'Save harvest estimate').click()
-  await expect(timeline.getByText('Within estimated window',{exact:true})).toBeVisible()
+  await expect(badge).toHaveText('Within estimated window')
   const staff=await state(manager)
   const shared=staff.observations.find(x=>x.notes==='Hand picking observed in the marked rows.')!
   const privateAssessment=staff.observations.find(x=>x.notes.includes('Private staff walkthrough'))!
@@ -239,7 +271,7 @@ test('manager observes maize on mobile, revises with a reason, and customers see
   await b(m,'Record completion').click()
   await label(m,'Actual completion date').fill(today())
   await b(m,'Save completion').click()
-  await expect(timeline.getByText('Completed',{exact:true})).toBeVisible()
+  await expect(badge).toHaveText('Completed')
   await expect(timeline.getByText('Actual growing duration',{exact:true})).toBeVisible()
   expect((await state(manager)).cycles.find(x=>x.id===maize.id)?.completedDate).toBe(today())
   await nav(a,'Reports')
