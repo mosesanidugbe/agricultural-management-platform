@@ -141,3 +141,23 @@ td{font-size:13px}
 }
 @media(max-width:435px){.form-grid{grid-template-columns:minmax(0,1fr)}.section-head{flex-wrap:wrap}.estate-footer{font-size:10px;align-items:flex-start}.metric-icon{width:26px;height:26px}.sign-story{min-height:227px}.sign-story h1{font-size:51px}.brand-lockup strong{font-size:20px}.demo-badge{font-size:9px}.metric>strong{font-size:28px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
+
+.production-timeline{min-width:0;border:1px solid #d9e2d4;background:#f2f5ed;padding:13px;border-radius:11px;display:grid;gap:10px;color:var(--ink)}
+.production-heading{font-size:12px}
+.production-progress-label{display:flex;justify-content:space-between;align-items:center;gap:7px;font-size:12px}
+.crop-cycle-badge{display:inline-flex;min-width:0;max-width:100%}
+.production-overdue{background:#fcf7e9;border-color:#e9dab0}
+.production-progress-label{font-size:11px;color:var(--muted);line-height:1.2}
+.production-progress-label strong{color:var(--ink);font-size:13px}
+.production-timeline progress{display:block;width:100%;height:7px;border:0;border-radius:8px;overflow:hidden;appearance:none;background:#dce6db;color:var(--brand)}
+.production-timeline progress::-webkit-progress-bar{background:#dce6db}
+.production-timeline progress::-webkit-progress-value{background:var(--brand);border-radius:8px}
+.production-timeline progress::-moz-progress-bar{background:var(--brand);border-radius:8px}
+.production-overdue progress::-webkit-progress-value{background:#a57429}
+.production-overdue progress::-moz-progress-bar{background:#a57429}
+.production-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 13px}
+.production-facts dt{font-size:10px;line-height:1.25;color:var(--muted)}
+.production-facts dd{margin-top:2px;font-size:12px;font-weight:780;overflow-wrap:anywhere}
+.production-note{font-size:11px;color:var(--muted);line-height:1.4}
+.production-compact{padding:10px;gap:7px}
+@media(min-width:1180px){.production-timeline:not(.production-compact) .production-facts{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}}

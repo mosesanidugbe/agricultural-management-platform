@@ -1,11 +1,10 @@
 # Prototype verification
 
-Verified against a clean local PostgreSQL instance and a production build. No live business data or services were used.
+Verified against disposable local PostgreSQL databases and a production build. No live business data or services were used.
 
-- Migrations and seed each ran twice; the second invocation did not overwrite records.
-- ESLint, TypeScript and the Next.js production build passed.
-- **6 automated unit tests** passed: password hashing, input and harvest validation, image decoding and metadata removal, bounded request reading, and paginated PDF generation.
-- **4 automated browser/API scenarios** passed: three-role allocation → cycle → photograph → customer update → PDF; authentication, role and image validation boundaries; all roles at 1440px, 390px, and 320px; overlapping allocations and revocation of old records and sessions.
-- Additional isolated checks: manager mobile progress, harvest, tasks and expenses; customer profile, notifications and PDF download; admin mobile forms and access management. Automated accessibility checks on two admin views had no findings under the rules tested. This is not a full accessibility or security audit.
+- ESLint, TypeScript, and the Next.js production build passed.
+- **17 unit tests and two PostgreSQL migration tests:** calendar arithmetic, work dates and crop timelines, status badges, crop profiles and qualitative assessments, obsolete progress writes, bounded image processing, and PDF generation. Migration 003 keeps legacy progress in an internal archive and preserves photos and reports without inventing dates or observations. Migration 004 removes expense records and expense-specific audit entries, preserves field activity, tasks and cycle dates, and does not infer stock quantities.
+- **9 Playwright browser/API scenarios:** allocation → cycle → photo → report, role and image authorization, mobile and desktop layouts for all three roles, crop badges, mobile stage → assessment → revision → completion → PDF, date validation, and allocation/access revocation. Quantity-only coverage includes mobile input setup → acquisition → application → reload, admin review and farm filtering, customer isolation, rejected expense writes and monetary fields, assignment revocation, and concurrent and backdated applications that would overdraw stock.
+- Browser tests include emulated 320px and 390px layouts. No physical-phone or production security audit was performed.
 
-The three portal layouts were reviewed using emulated desktop and mobile viewports. No physical-device test or production deployment performed.
+Use the [README](../README.md) test instructions for a local rerun. Set `FARM_UPGRADE_TEST_DATABASE_URL` only for a disposable database to include the migration tests.

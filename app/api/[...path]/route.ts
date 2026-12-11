@@ -3,8 +3,8 @@ import { ZodError } from 'zod'
 import { appOrigin,branding } from '@/lib/config'
 import { hashPassword,login,logout,requirePrincipal } from '@/lib/auth'
 import { StoreError } from '@/lib/db'
-import { addActivity, assertFieldCycle, getPhoto, getReport, getSnapshot, runCommand } from '@/lib/store'
-import { activitySchema,commandSchema,id,loginSchema } from '@/lib/validation'
+import { addActivity, addObservation, assertFieldCycle, getPhoto, getReport, getSnapshot, runCommand } from '@/lib/store'
+import { activitySchema,commandSchema,id,loginSchema,observationSchema } from '@/lib/validation'
 import { MAX_PHOTO_BYTES,readLimited,sanitizePhoto } from '@/lib/media'
 import { renderReport } from '@/lib/pdf'
 
@@ -23,7 +23,10 @@ async function readJson(request:Request) {
   try {return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await readLimited(request,24576))) as unknown}
   catch(error){if(error instanceof StoreError)throw error;throw new StoreError(400,'The request could not be read.')}
 }
-function activityForm(text:FormDataEntryValue|null){if(typeof text!=='string')throw new StoreError(400,'Missing field activity details.');try{return activitySchema.parse(JSON.parse(text))}catch(error){if(error instanceof ZodError)throw error;throw new StoreError(400,'The activity details could not be read.')}}
+function fieldForm(text:FormDataEntryValue|null){
+  if(typeof text!=='string')throw new StoreError(400,'Missing field record details.')
+  try{return JSON.parse(text) as unknown}catch{throw new StoreError(400,'The field record could not be read.')}
+}
 async function handle(request:Request,{params}:Context) {
   try {
     const parts=(await params).path
@@ -40,19 +43,20 @@ async function handle(request:Request,{params}:Context) {
         await runCommand(u,command,pass)
         return json(await getSnapshot(u,branding()))
       }
-      if(key==='activity'){
+      if(key==='activity'||key==='observations'){
         if(u.role!=='manager'&&u.role!=='admin')throw new StoreError(403,'Field access is required.')
         const type=request.headers.get('content-type')??''
         if(!/^multipart\/form-data;/i.test(type))throw new StoreError(415,'Send activity details and a supported photo.')
         const bytes=await readLimited(request,MAX_PHOTO_BYTES+65_536)
         const copy=new Request(request.url,{method:'POST',headers:{'content-type':type},body:bytes})
         const form=await copy.formData().catch(()=>{throw new StoreError(400,'The activity upload could not be read.')})
-        const input=activityForm(form.get('activity'))
+        const parsed=key==='observations'?observationSchema.parse(fieldForm(form.get('observation'))):activitySchema.parse(fieldForm(form.get('activity')))
         const photo=form.get('photo')
         if(photo!==null && !(photo instanceof File))throw new StoreError(400,'Attach a supported image file.')
-        await assertFieldCycle(u,input.cycleId)
+        await assertFieldCycle(u,parsed.cycleId)
         const image=photo instanceof File ? await sanitizePhoto(photo):undefined
-        await addActivity(u,input,image)
+        if('observedOn' in parsed)await addObservation(u,parsed,image)
+        else await addActivity(u,parsed,image)
         return json(await getSnapshot(u,branding()),201)
       }
     }

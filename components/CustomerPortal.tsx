@@ -1,10 +1,11 @@
 'use client'
 
 import Image from 'next/image'
-import { ArrowDownToLine, ArrowRight, ArrowUpRight, Bell, CalendarDays, Camera, Check, ClipboardList, Droplets, FileText, FlaskConical, House, Layers3, Leaf, MapPin, RefreshCw, ScanLine, Sprout, UserRound, Wheat } from 'lucide-react'
+import { ArrowDownToLine, ArrowRight, ArrowUpRight, Bell, Camera, Check, ClipboardList, Droplets, FileText, FlaskConical, House, Layers3, Leaf, MapPin, RefreshCw, ScanLine, Sprout, UserRound, Wheat } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { activityKinds, arrangements, type Activity, type ActivityKind, type Allocation, type Cycle, type Snapshot } from '../lib/contracts'
+import { activityKinds, arrangements, assessmentFieldLabels, assessmentLabel, type Activity, type ActivityKind, type Allocation, type Assessment, type AssessmentField, type Cycle, type Observation, type Snapshot } from '../lib/contracts'
 import { Empty, Feedback, Metric, PageHead, Pill, PortalShell, SectionHead, usePortal } from './ui'
+import { CropCycleBadge, ProductionTimeline } from './ProductionTimeline'
 import './customer.css'
 
 const tabs = [
@@ -37,15 +38,52 @@ const dateLabel = (input: string) => {
 }
 const areas = (value: number) => units.format(value) + ' ha'
 const kilograms = (value: number) => units.format(value) + ' kg'
-function orderedActivities(input: Activity[]) {
-  return input.filter(item => item.customerVisible).sort((a, b) => b.date.localeCompare(a.date))
-}
-function activeCycles(input: Cycle[]) {
-  return input.filter(item => item.status === 'active')
+const assessmentFields = Object.keys(assessmentFieldLabels) as AssessmentField[]
+
+type JournalEntry = { source: 'activity'; record: Activity } | { source: 'observation'; record: Observation }
+type JournalKind = ActivityKind | 'stage_observation' | 'field_assessment'
+
+function sharedObservations(data: Snapshot) {
+  const managedCycles = new Set(data.cycles.map(cycle => cycle.id))
+  return data.observations.filter(item => item.customerVisible && managedCycles.has(item.cycleId))
+    .sort((a, b) => b.observedOn.localeCompare(a.observedOn) || b.createdAt.localeCompare(a.createdAt))
 }
 
-function CropProgress({ cycle, plotCode }: { cycle: Cycle; plotCode?: string }) {
-  const progress = Math.min(100, Math.max(0, cycle.progress))
+function journalKind(entry: JournalEntry): JournalKind {
+  return entry.source === 'activity' ? entry.record.kind : entry.record.kind === 'stage' ? 'stage_observation' : 'field_assessment'
+}
+const journalLabels: Record<JournalKind, string> = {
+  ...activityKinds,
+  stage_observation: 'Development stage',
+  field_assessment: 'Field assessment',
+}
+const journalIcons = { ...activityIcons, stage_observation: Sprout, field_assessment: ClipboardList }
+const journalDate = (entry: JournalEntry) => entry.source === 'activity' ? entry.record.date : entry.record.observedOn
+
+function journalEntries(data: Snapshot): JournalEntry[] {
+  const entries: JournalEntry[] = [
+    ...sharedObservations(data).map(record => ({ source: 'observation' as const, record })),
+    ...data.activities.filter(record => record.customerVisible).map(record => ({ source: 'activity' as const, record })),
+  ]
+  return entries.sort((a, b) => journalDate(b).localeCompare(journalDate(a)))
+}
+
+function ConditionDetails({ assessment }: { assessment: Assessment }) {
+  return <div className="cust-condition">
+    <p className="cust-qualitative">Qualitative field observations, not measured readings.</p>
+    <dl className="cust-condition-grid">
+      {assessmentFields.map(field => <div key={field}>
+        <dt>{assessmentFieldLabels[field]}</dt>
+        <dd className={assessment[field] === 'not_assessed' ? 'cust-unassessed' : undefined}>{assessmentLabel(field, assessment[field])}</dd>
+      </div>)}
+    </dl>
+    {assessment.recommendedActions && <div className="cust-condition-action"><strong>Recommended actions</strong><p>{assessment.recommendedActions}</p></div>}
+  </div>
+}
+
+function CropTimelineCard({ cycle, observations, plotCode, compact = false }: { cycle: Cycle; observations: Observation[]; plotCode?: string; compact?: boolean }) {
+  const stage = observations.find(item => item.cycleId === cycle.id && item.kind === 'stage')
+  const assessment = observations.find(item => item.cycleId === cycle.id && item.kind === 'assessment')
   return (
     <article className="cust-crop">
       <div className="cust-crop-top">
@@ -54,51 +92,66 @@ function CropProgress({ cycle, plotCode }: { cycle: Cycle; plotCode?: string }) 
           <h3>{cycle.crop}</h3>
           <p>{[cycle.variety, plotCode].filter(Boolean).join(' · ') || 'Crop cycle'}</p>
         </div>
-        <Pill tone={cycle.status === 'planned' ? 'amber' : 'green'}>{cycle.stage}</Pill>
+        <CropCycleBadge cycle={cycle} />
       </div>
-      <div className="cust-progress-label"><span>Recorded progress</span><strong>{progress}%</strong></div>
-      <div className="cust-progress" role="progressbar" aria-label={cycle.crop + ' recorded progress'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-        <span style={{ width: progress + '%' }} />
+      <div className="cust-crop-timeline"><ProductionTimeline cycle={cycle} compact={compact} /></div>
+      <div className="cust-observed-stage">
+        <span>Latest shared development stage</span>
+        {stage && stage.kind === 'stage' ? <div>
+          <strong>{stage.stageLabel}</strong>
+          <time dateTime={stage.observedOn}>Observed {dateLabel(stage.observedOn)}</time>
+        </div> : <p>No stage shared yet.</p>}
       </div>
-      <p className="cust-crop-dates">
-        <span><CalendarDays size={13} aria-hidden="true" /> Start {dateLabel(cycle.startDate)}</span>
-        {cycle.targetDate && <span>Target {dateLabel(cycle.targetDate)}</span>}
-      </p>
+      {!compact && assessment && assessment.kind === 'assessment' &&
+        <details className="cust-condition-fold">
+          <summary>Latest field assessment <time dateTime={assessment.observedOn}>{dateLabel(assessment.observedOn)}</time></summary>
+          {assessment.notes && <p className="cust-note">{assessment.notes}</p>}
+          <ConditionDetails assessment={assessment.assessment} />
+        </details>}
     </article>
   )
 }
 
-function Timeline({ events, data, compact = false }: { events: Activity[]; data: Snapshot; compact?: boolean }) {
+function Timeline({ events, data, compact = false }: { events: JournalEntry[]; data: Snapshot; compact?: boolean }) {
   if (!events.length) return <Empty title="No farm updates to show" description="When a field manager shares an update on an eligible plot, it will appear here." />
   return (
     <ul className={'cust-timeline ' + (compact ? 'cust-timeline-compact' : '')} aria-label="Recorded farm activities">
-      {events.map((activity) => {
-        const Icon = activityIcons[activity.kind]
-        const plot = data.plots.find(plot => plot.id === activity.plotId)
-        const cycle = data.cycles.find(cycle => cycle.id === activity.cycleId)
+      {events.map(entry => {
+        const record = entry.record
+        const kind = journalKind(entry)
+        const Icon = journalIcons[kind]
+        const plot = data.plots.find(item => item.id === record.plotId)
+        const cycle = data.cycles.find(item => item.id === record.cycleId)
+        const date = journalDate(entry)
+        const title = entry.source === 'activity' ? entry.record.title : entry.record.kind === 'stage' ? entry.record.stageLabel : 'Field condition assessment'
+        const assessment = entry.source === 'observation' && entry.record.kind === 'assessment' ? entry.record.assessment : null
+        const harvestKg = entry.source === 'activity' && entry.record.kind === 'harvest' ? entry.record.harvestKg : null
         return (
-          <li key={activity.id}>
+          <li key={entry.source + ':' + record.id}>
             <span className="cust-timeline-icon"><Icon size={17} aria-hidden="true" /></span>
             <article className="cust-activity">
               <div className="cust-activity-head">
                 <div>
                   <div className="cust-activity-meta">
-                    <span>{activityKinds[activity.kind]}</span>
+                    <span>{journalLabels[kind]}</span>
                     {plot && <span>{plot.code}</span>}
                     {cycle && !compact && <span>{cycle.crop}</span>}
                   </div>
-                  <h3>{activity.title}</h3>
+                  <h3>{title}</h3>
                 </div>
-                <time dateTime={activity.date}>{dateLabel(activity.date)}</time>
+                <time dateTime={date}>{dateLabel(date)}</time>
               </div>
-              {activity.notes && <p className="cust-note">{activity.notes}</p>}
-              {activity.harvestKg !== null && <span className="cust-harvest-tag"><Wheat size={15} aria-hidden="true" /> {kilograms(activity.harvestKg)} recorded harvest</span>}
-              {activity.photoId && (
+              {record.notes && <p className="cust-note">{record.notes}</p>}
+              {assessment && (compact
+                ? <p className="cust-note">Overall crop condition: {assessmentLabel('overall', assessment.overall)}.</p>
+                : <ConditionDetails assessment={assessment} />)}
+              {harvestKg !== null && <span className="cust-harvest-tag"><Wheat size={15} aria-hidden="true" /> {kilograms(harvestKg)} recorded harvest</span>}
+              {record.photoId && (
                 compact ? (
-                  <a className="cust-photo-tag" href={'/api/photos/' + activity.photoId} target="_blank" rel="noreferrer">
+                  <a className="cust-photo-tag" href={'/api/photos/' + record.photoId} target="_blank" rel="noreferrer">
                     <Camera size={15} aria-hidden="true" /> View progress photo <ArrowUpRight size={14} aria-hidden="true" />
                   </a>
-                ) : <ProgressPhoto photoId={activity.photoId} title={activity.title} />
+                ) : <ProgressPhoto photoId={record.photoId} title={title} />
               )}
             </article>
           </li>
@@ -128,6 +181,7 @@ function PlotRecord({ allocation, data }: { allocation: Allocation; data: Snapsh
   const farm = plot && data.farms.find(item => item.id === plot.farmId)
   if (!plot) return null
   const cycles = data.cycles.filter(record => record.plotId === plot.id && allocation.kind !== 'OWN')
+  const observations = sharedObservations(data)
   return (
     <article className="panel cust-plot">
       <div className="cust-plot-head">
@@ -146,7 +200,7 @@ function PlotRecord({ allocation, data }: { allocation: Allocation; data: Snapsh
         <p><span>From {dateLabel(allocation.startDate)}</span>{allocation.endDate && <span>Ends {dateLabel(allocation.endDate)}</span>}</p>
       </div>
       {cycles.length > 0 && <div className="cust-cycle-list">
-        {cycles.map(item => <CropProgress key={item.id} cycle={item} />)}
+        {cycles.map(item => <CropTimelineCard key={item.id} cycle={item} observations={observations} />)}
       </div>}
       {allocation.kind !== 'OWN' && cycles.length === 0 && <p className="cust-note">No managed crop cycles have been recorded for this allocation yet.</p>}
     </article>
@@ -154,10 +208,12 @@ function PlotRecord({ allocation, data }: { allocation: Allocation; data: Snapsh
 }
 
 function CustomerOverview({ data, onNavigate }: { data: Snapshot; onNavigate: (tab: string) => void }) {
-  const updates = orderedActivities(data.activities)
-  const cycles = activeCycles(data.cycles)
+  const updates = journalEntries(data)
+  const cycles = data.cycles.filter(item => item.status === 'active')
+  const openCycles = data.cycles.filter(item => item.status !== 'completed').sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active'))
+  const observations = sharedObservations(data)
   const first = data.me.name.trim().split(/\s+/)[0] || 'there'
-  const harvest = updates.filter(activity => activity.kind === 'harvest' && activity.harvestKg !== null)
+  const harvest = data.activities.filter(activity => activity.customerVisible && activity.kind === 'harvest' && activity.harvestKg !== null)
   const total = harvest.reduce((sum, activity) => sum + (activity.harvestKg ?? 0), 0)
   return (
     <>
@@ -180,9 +236,9 @@ function CustomerOverview({ data, onNavigate }: { data: Snapshot; onNavigate: (t
           <Timeline events={updates.slice(0, 3)} data={data} compact />
         </section>
         <aside className="panel cust-overview-panel">
-          <SectionHead title="Growing now" description="Current stages recorded by field managers." action={<button className="cust-text-button" type="button" onClick={() => onNavigate('plots')}>My plots <ArrowRight size={15} aria-hidden="true" /></button>} />
-          {cycles.length === 0 ? <Empty title="No active crop cycles" description="New managed cycles will appear here after they’re started." /> : (
-            <div className="cust-cycle-list">{cycles.slice(0, 3).map(cycle => <CropProgress key={cycle.id} cycle={cycle} plotCode={data.plots.find(p => p.id === cycle.plotId)?.code} />)}</div>
+          <SectionHead title="Crop schedules" description="Expected growing periods and field observations are tracked separately." action={<button className="cust-text-button" type="button" onClick={() => onNavigate('plots')}>My plots <ArrowRight size={15} aria-hidden="true" /></button>} />
+          {openCycles.length === 0 ? <Empty title="No open crop cycles" description="New managed cycles will appear here after they’re started." /> : (
+            <div className="cust-cycle-list">{openCycles.slice(0, 3).map(cycle => <CropTimelineCard key={cycle.id} cycle={cycle} observations={observations} compact plotCode={data.plots.find(p => p.id === cycle.plotId)?.code} />)}</div>
           )}
         </aside>
       </div>
@@ -192,22 +248,22 @@ function CustomerOverview({ data, onNavigate }: { data: Snapshot; onNavigate: (t
 
 function FarmUpdates({ data, busy, refresh }: { data: Snapshot; busy: boolean; refresh: () => void }) {
   const [plot, setPlot] = useState('')
-  const [kind, setKind] = useState<ActivityKind | ''>('')
+  const [kind, setKind] = useState<JournalKind | ''>('')
   const [media, setMedia] = useState(false)
-  const entries = orderedActivities(data.activities).filter(activity => (!plot || activity.plotId === plot) && (!kind || activity.kind === kind) && (!media || activity.photoId))
-  const harvests = entries.filter(activity => activity.kind === 'harvest' && activity.harvestKg !== null)
+  const entries = journalEntries(data).filter(entry => (!plot || entry.record.plotId === plot) && (!kind || journalKind(entry) === kind) && (!media || entry.record.photoId))
+  const harvests = entries.flatMap(entry => entry.source === 'activity' && entry.record.kind === 'harvest' && entry.record.harvestKg !== null ? [entry.record.harvestKg] : [])
   return (
     <>
-      <PageHead eyebrow="Field journal" title="Farm updates" description="Activity, progress photographs and harvest records shared with your account." action={<button type="button" className="btn btn-secondary" onClick={refresh} disabled={busy}><RefreshCw size={16} aria-hidden="true" /> {busy ? 'Refreshing…' : 'Refresh updates'}</button>} />
+      <PageHead eyebrow="Field journal" title="Farm updates" description="Activity, observed stages, field assessments, and photographs shared with your account." action={<button type="button" className="btn btn-secondary" onClick={refresh} disabled={busy}><RefreshCw size={16} aria-hidden="true" /> {busy ? 'Refreshing…' : 'Refresh updates'}</button>} />
       <section className="panel cust-updates">
         <div className="cust-filter-row">
-          <label className="field"><span>Plot</span><select value={plot} onChange={event => setPlot(event.target.value)}><option value="">All plots</option>{data.plots.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
-          <label className="field"><span>Activity</span><select value={kind} onChange={event => setKind(event.target.value as ActivityKind | '')}><option value="">All activity types</option>{Object.entries(activityKinds).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
+          <label className="field"><span>Plot</span><select aria-label="Plot" value={plot} onChange={event => setPlot(event.target.value)}><option value="">All plots</option>{data.plots.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
+          <label className="field"><span>Update type</span><select aria-label="Update type" value={kind} onChange={event => setKind(event.target.value as JournalKind | '')}><option value="">All update types</option>{Object.entries(journalLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
           <label className="cust-check"><input type="checkbox" checked={media} onChange={event => setMedia(event.target.checked)} /> With photos only</label>
         </div>
         <div className="cust-updates-summary">
           <span aria-live="polite">{entries.length} {entries.length === 1 ? 'update' : 'updates'}</span>
-          {harvests.length > 0 && <span><Wheat size={15} aria-hidden="true" /> {kilograms(harvests.reduce((sum, item) => sum + (item.harvestKg ?? 0), 0))} recorded harvest in this view</span>}
+          {harvests.length > 0 && <span><Wheat size={15} aria-hidden="true" /> {kilograms(harvests.reduce((sum, weight) => sum + weight, 0))} recorded harvest in this view</span>}
         </div>
         {entries.length === 0 && (plot || kind || media) ? <Empty title="No updates match these filters" description="Try selecting a different plot or activity type." /> : <Timeline data={data} events={entries} />}
       </section>

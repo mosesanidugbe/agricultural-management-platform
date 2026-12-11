@@ -40,6 +40,6 @@ export default function SignIn({brand,demoPassword,error:initialError=''}:{brand
         </div>}
       </section>
     </div>
-    <footer className="sign-footer">Unofficial private prototype · Fictional demonstration data · No financial transactions</footer>
+    <footer className="sign-footer">Unofficial private prototype · Fictional demonstration data</footer>
   </main>
 }

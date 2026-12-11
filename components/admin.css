@@ -122,16 +122,27 @@
 .admin-plot-foot > div { display: grid; gap: .15rem; }
 .admin-plot-foot strong { font-size: .78rem; color: var(--ad-ink); }
 .admin-plot-foot small { font-size: .73rem; color: var(--ad-muted); }
-.admin-cycle-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0,.68fr) auto; gap: .75rem; align-items: center; border-top: 1px solid var(--ad-line); padding: .65rem 0; }
-.admin-cycle-list li:last-child { padding-bottom: .1rem; }
-.admin-cycle-list li > div { display: grid; gap: .13rem; }
-.admin-cycle-list strong { width: fit-content; color: var(--ad-ink); font-size: .85rem; overflow-wrap: anywhere; }
-.admin-cycle-list span:not([class]) { color: var(--ad-muted); font-size: .74rem; }
-.admin-cycle-list progress { width: min(100%,150px); height: 8px; accent-color: #3b7050; margin-top: .1rem; }
-.admin-costs { display: grid; gap: .64rem; margin: .85rem 0; }
-.admin-costs > div > div:first-child,.admin-compact-list li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
-.admin-costs > div > div:first-child { margin-bottom: .21rem; font-size: .82rem; }
-.admin-costs span { color: var(--ad-muted); }
+.admin-schedule-controls { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .8rem; margin: .8rem 0; }
+.admin-schedule-controls > .field { width: min(100%,235px); }
+.admin-status-rollup { display: flex; flex-wrap: wrap; gap: .36rem; align-items: center; }
+.admin .admin-cycle-list { display: grid; gap: .8rem; }
+.admin-cycle-list > li { min-width: 0; border: 1px solid var(--ad-line); background: var(--ad-cream); border-radius: 11px; padding: clamp(.68rem,2vw,1.05rem); }
+.admin-cycle-list > li[data-schedule='overdue'] { border-inline-start: 3px solid #9f6248; }
+.admin-cycle-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: .4rem 1rem; margin-bottom: .72rem; }
+.admin-cycle-head h3 { font-family: 'Newsreader Variable', Newsreader, Georgia, serif; font-size: 1.5rem; line-height: .98; font-weight: 580; color: var(--ad-forest); margin: 0; overflow-wrap: anywhere; }
+.admin-cycle-head p { color: var(--ad-muted); font-size: .79rem; margin: .22rem 0 0; overflow-wrap: anywhere; }
+.admin-cycle-body { display: grid; grid-template-columns: minmax(0, 1.48fr) minmax(132px,.77fr); align-items: start; gap: .85rem; }
+.admin-cycle-body > * { min-width: 0; }
+.admin-field-readings { display: grid; align-content: start; gap: .7rem; border-inline-start: 1px solid var(--ad-line); padding: .2rem 0 .2rem .75rem; }
+.admin-field-readings > div { display: grid; justify-items: start; align-items: start; gap: .13rem .4rem; }
+.admin-field-readings > div > span:not(.pill), .admin-field-readings time { color: var(--ad-muted); font-size: .74rem; }
+.admin-field-readings > div > strong { font-size: .87rem; color: var(--ad-ink); overflow-wrap: anywhere; }
+.admin-observation-filter { margin-bottom: .7rem; }
+.admin-assessment-values { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,125px),1fr)); gap: .42rem; margin: .45rem 0 .1rem; }
+.admin-assessment-values > div { min-width: 0; background: #f1f4ea; border: 1px solid #e0e7d9; border-radius: 7px; padding: .4rem .5rem; }
+.admin-assessment-values dt { font-size: .72rem; color: var(--ad-muted); }
+.admin-assessment-values dd { margin: .13rem 0 0; font-size: .79rem; font-weight: 700; color: var(--ad-forest); overflow-wrap: anywhere; }
+.admin-compact-list li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 .admin-compact-list li { margin: 0; border-top: 1px solid var(--ad-line); padding: .6rem 0; font-size: .84rem; }
 .admin-compact-list li:last-child { padding-bottom: .1rem; }
 .admin-compact-list li > div { display: grid; gap: .1rem; min-width: 0; }
@@ -156,6 +167,8 @@
   .admin-person-access { grid-column: 1; }
   .admin-person-action { grid-column: 2; justify-self: end; }
   .admin-intro-art { opacity: .38; width: 70%; }
+  .admin-cycle-body { grid-template-columns: 1fr; }
+  .admin-field-readings { grid-template-columns: repeat(2,minmax(0,1fr)); border-inline-start: 0; border-top: 1px solid var(--ad-line); padding: .65rem 0 .1rem; }
 }
 @media (max-width: 480px) {
   .admin .form-grid,.admin-plot-grid { grid-template-columns: 1fr; }
@@ -169,7 +182,7 @@
   .admin-chart-col > time { font-size: .61rem; }
   .admin-report-row { grid-template-columns: 33px minmax(0,1fr); }
   .admin-report-row > .btn { grid-column: 2; justify-self: start; }
-  .admin-cycle-list li { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .admin-schedule-controls > .field { width: 100%; }
 }
 @media (max-width: 345px) {
   .admin .admin-metrics { grid-template-columns: 1fr; }

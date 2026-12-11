@@ -3,7 +3,7 @@ import type { CSSProperties,ReactNode } from 'react'
 import { useRef,useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowUpRight, CircleAlert, Check, ChevronDown, Leaf, LogOut, Sprout, type LucideIcon } from 'lucide-react'
-import type { ActivityInput,Branding,Command,Person,Role,Snapshot } from '@/lib/contracts'
+import type { ActivityInput,Branding,Command,ObservationInput,Person,Role,Snapshot } from '@/lib/contracts'
 export const roleLabels:Record<Role,string>={admin:'Administration',manager:'Field manager',customer:'Customer portal'}
 export type Tab={id:string;label:string;icon:LucideIcon}
 export function BrandMark({brand}:{brand:Branding}){return <div className="brand-lockup"><span className="brand-mark" aria-hidden="true"><Sprout size={25} strokeWidth={1.65}/></span><div><strong>{brand.name}</strong><small>{brand.descriptor}</small></div></div>}
@@ -80,6 +80,10 @@ export function usePortal(initial:Snapshot){
   return {data,error,notice,busy,
     refresh:()=>run(()=>request<Snapshot>('/api/state'),'Workspace refreshed.'),
     send:(command:Command,success='Changes saved.')=>run(()=>request<Snapshot>('/api/commands',{method:'POST',body:JSON.stringify(command)}),success),
+    observe:(observation:ObservationInput,photo?:File)=>run(()=>{
+      const body=new FormData();body.set('observation',JSON.stringify(observation));if(photo)body.set('photo',photo)
+      return request<Snapshot>('/api/observations',{method:'POST',body})
+    },observation.kind==='stage'?'Development stage observed.':'Field assessment saved.'),
     upload:(activity:ActivityInput,photo?:File)=>run(()=>{
       const body=new FormData();body.set('activity',JSON.stringify(activity));if(photo)body.set('photo',photo)
       return request<Snapshot>('/api/activity',{method:'POST',body})
