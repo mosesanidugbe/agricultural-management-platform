@@ -1,12 +1,19 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   ArrowRight, CalendarDays, Camera, Check,
   ClipboardList, Droplet, Flag, Grid2X2, Leaf, MapPin, NotebookPen,
   Package, Plus, Sprout, Wheat, X,
 } from 'lucide-react'
-import { activityKinds, stages, type Activity, type ActivityInput, type ActivityKind, type Cycle, type CycleStatus, type Plot, type Snapshot, type Stage, type Task } from '../lib/contracts'
+import {
+  activityKinds, assessmentChoices, assessmentFieldLabels, assessmentLabel, unassessed,
+  type Activity, type ActivityInput, type ActivityKind, type Assessment, type AssessmentField,
+  type Cycle, type Observation, type ObservationInput, type Plot, type ScheduleRevision, type Snapshot, type Task,
+} from '../lib/contracts'
+import { stagesForCrop } from '../lib/crop-stages'
+import { farmToday } from '../lib/production-timeline'
+import { ProductionTimeline } from './ProductionTimeline'
 import { Empty, Feedback, Metric, PageHead, Pill, PortalShell, SectionHead, usePortal } from './ui'
 import './manager.css'
 
@@ -24,10 +31,8 @@ const dateFmt = new Intl.DateTimeFormat('en-NG', { day: 'numeric', month: 'short
 const longDateFmt = new Intl.DateTimeFormat('en-NG', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Lagos' })
 const maxPhoto = 5 * 1024 * 1024
 
-function today() {
-  const values = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Africa/Lagos' }).formatToParts()
-  return ['year', 'month', 'day'].map((type) => values.find((item) => item.type === type)?.value).join('-')
-}
+const today = farmToday
+const assessmentFields = Object.keys(assessmentChoices) as AssessmentField[]
 
 function stamp(date: string | null | undefined) {
   return date ? dateFmt.format(new Date(date.slice(0, 10) + 'T12:00:00Z')) : 'Not set'
@@ -46,7 +51,12 @@ function Field({ children, label, full, hint }: { children: ReactNode; label: st
 }
 
 function Editor({ title, description, children, onClose }: { title: string; description?: string; children: ReactNode; onClose: () => void }) {
-  return <section className="panel fm-editor" aria-label={title}>
+  const anchor = useRef<HTMLElement>(null)
+  useEffect(() => {
+    anchor.current?.scrollIntoView({ block: 'start', behavior: 'instant' })
+    anchor.current?.focus({ preventScroll: true })
+  }, [])
+  return <section className="panel fm-editor" aria-label={title} ref={anchor} tabIndex={-1}>
     <div className="fm-editor-head">
       <SectionHead title={title} description={description} />
       <button className="fm-icon-btn" type="button" onClick={onClose} aria-label={'Close ' + title.toLowerCase()}><X size={19} /></button>
@@ -78,10 +88,6 @@ function CycleSelect({ cycles, plots, first }: { cycles: Cycle[]; plots: Plot[];
   </select>
 }
 
-function StageSelect({ value: initial }: { value: Stage }) {
-  return <select aria-label="Growth stage" name="stage" required defaultValue={initial}>{stages.map((stage) => <option key={stage}>{stage}</option>)}</select>
-}
-
 function FieldPlotArt() {
   return <svg aria-hidden="true" className="fm-hero-art" viewBox="0 0 510 310" fill="none">
     <defs>
@@ -104,27 +110,30 @@ function FieldPlotArt() {
   </svg>
 }
 
-function CycleProgress({ cycle }: { cycle: Cycle }) {
-  return <div className="fm-progress">
-    <div className="fm-progress-label"><span>{cycle.stage}</span><strong>{cycle.progress}% logged</strong></div>
-    <progress value={cycle.progress} max={100} aria-label={cycle.crop + ' progress'}>{cycle.progress}%</progress>
-  </div>
+function historyFor(events: Observation[], cycleId: string) {
+  return events.filter((event) => event.cycleId === cycleId)
+    .sort((a, b) => b.observedOn.localeCompare(a.observedOn) || b.createdAt.localeCompare(a.createdAt))
 }
 
-function CycleItem({ cycle, plot, onOpen, onLog }: { cycle: Cycle; plot?: Plot; onOpen: () => void; onLog?: () => void }) {
+function CycleItem({ cycle, plot, observations, onOpen, onLog }: { cycle: Cycle; plot?: Plot; observations: Observation[]; onOpen: () => void; onLog?: () => void }) {
   const tone = cycle.status === 'active' ? 'green' : cycle.status === 'planned' ? 'amber' : 'neutral'
+  const stage = historyFor(observations, cycle.id).find((event) => event.kind === 'stage')
   return <article className="fm-cycle-card">
     <div className="fm-cycle-heading">
       <span className="fm-glyph"><Sprout size={19} aria-hidden="true" /></span>
       <div className="fm-cycle-caption"><strong>{cycle.crop}</strong><small>{plot?.code ?? 'Plot'}{cycle.variety ? ' · ' + cycle.variety : ''}</small></div>
       <Pill tone={tone}>{statusLabels[cycle.status]}</Pill>
     </div>
-    <CycleProgress cycle={cycle} />
+    <div className="fm-cycle-timeline"><ProductionTimeline cycle={cycle} compact /></div>
+    <div className="fm-stage-current">
+      <span><Leaf size={15} aria-hidden="true" /> Observed stage</span>
+      <strong>{stage?.stageLabel ?? 'Not observed yet'}</strong>
+      {stage ? <time dateTime={stage.observedOn}>{stamp(stage.observedOn)}</time> : null}
+    </div>
     <div className="fm-cycle-foot">
-      <span><CalendarDays size={15} aria-hidden="true" /> Target {stamp(cycle.targetDate)}</span>
       <div className="fm-inline-actions">
         {onLog ? <button type="button" className="fm-text-link" onClick={onLog}>Log activity</button> : null}
-        <button type="button" className="fm-text-link" onClick={onOpen} aria-label={'Update ' + cycle.crop + ' cycle'}>Update <ArrowRight size={14} aria-hidden="true" /></button>
+        <button type="button" className="fm-text-link" onClick={onOpen} aria-label={'Open ' + cycle.crop + ' cycle'}>Cycle details <ArrowRight size={14} aria-hidden="true" /></button>
       </div>
     </div>
   </article>
@@ -171,19 +180,19 @@ function NewCycle({ data, portal, plotId, onClose }: { data: Snapshot; portal: P
       variety: value(fields, 'variety'),
       startDate: value(fields, 'startDate'),
       targetDate: value(fields, 'targetDate') || undefined,
-      stage: value(fields, 'stage') as Stage,
+      plantingDate: value(fields, 'plantingDate') || undefined,
     }, 'Crop cycle created.')
     if (ok) onClose()
   }
-  return <Editor title="Start a crop cycle" description="Add the crop and record the expected season on an assigned plot." onClose={onClose}>
+  return <Editor title="Start a crop cycle" description="Add a season record. Enter a planting date only once planting has taken place." onClose={onClose}>
     <form onSubmit={submit} className="stack">
       <div className="form-grid">
         <Field label="Assigned plot" full><PlotSelect plots={data.plots} first={plotId} /></Field>
         <Field label="Crop"><input name="crop" placeholder="e.g. Tomatoes" required maxLength={80} /></Field>
         <Field label="Variety" hint="Optional"><input aria-label="Variety" name="variety" placeholder="e.g. Roma VF" maxLength={80} /></Field>
-        <Field label="Start date"><input name="startDate" type="date" required defaultValue={today()} /></Field>
-        <Field label="Target harvest date" hint="Optional, an estimate only"><input aria-label="Target harvest date" name="targetDate" type="date" /></Field>
-        <Field label="Growth stage"><StageSelect value="Planting" /></Field>
+        <Field label="Start date" hint="Start of the cycle record, including preparation."><input aria-label="Start date" name="startDate" type="date" required defaultValue={today()} /></Field>
+        <Field label="Actual planting date" hint="Leave blank if planting hasn’t happened."><input aria-label="Actual planting date" name="plantingDate" type="date" max={today()} /></Field>
+        <Field label="Estimated harvest date" hint="Optional. This is a planning date, not a prediction."><input aria-label="Estimated harvest date" name="targetDate" type="date" /></Field>
       </div>
       <Feedback error={portal.error} />
       <FormButtons submit="Create cycle" busy={portal.busy} onCancel={onClose} />
@@ -191,60 +200,257 @@ function NewCycle({ data, portal, plotId, onClose }: { data: Snapshot; portal: P
   </Editor>
 }
 
-function UpdateCycle({ cycle, portal, onClose }: { cycle: Cycle; portal: Portal; onClose: () => void }) {
-  const [status, setStatus] = useState(cycle.status)
+type PhotoSelection = { file?: File; url?: string; error?: string }
+
+function PhotoPicker({ selection, onChange, label }: { selection: PhotoSelection; onChange: (selection: PhotoSelection) => void; label: string }) {
+  const help = useId()
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    return () => { if (selection.url) URL.revokeObjectURL(selection.url) }
+  }, [selection.url])
+  return <div className="fm-photo-area fm-full">
+    <label className="fm-photo-select">
+      <span className="fm-glyph"><Camera size={20} aria-hidden="true" /></span>
+      <span><strong>{label}</strong><small id={help}>Optional · JPEG, PNG or WebP · up to 5 MB</small></span>
+      <input ref={input} type="file" aria-label={label} aria-describedby={help} accept="image/jpeg,image/png,image/webp"
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          if (!file) return onChange({})
+          if (file.size > maxPhoto) return onChange({ error: 'Choose an image no larger than 5 MB.' })
+          if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return onChange({ error: 'Choose a JPEG, PNG or WebP image.' })
+          onChange({ file, url: URL.createObjectURL(file) })
+        }} />
+    </label>
+    {selection.file && selection.url ? <div className="fm-photo-preview">
+      <img src={selection.url} alt="Selected photograph" /><span>{selection.file.name}</span>
+    </div> : null}
+    {selection.error ? <div className="fm-inline-error" role="alert">{selection.error}</div> : null}
+    {selection.file || selection.error ? <button className="fm-text-link" type="button" onClick={() => {
+      if (input.current) input.current.value = ''
+      onChange({})
+    }}><X size={15} aria-hidden="true" /> Remove photo</button> : null}
+  </div>
+}
+
+function ObservationForm({ cycle, kind, portal, onDone, onCancel }: {
+  cycle: Cycle; kind: ObservationInput['kind']; portal: Portal; onDone: () => void; onCancel: () => void
+}) {
+  const [photo, setPhoto] = useState<PhotoSelection>({})
+  const isStage = kind === 'stage'
+  const options = stagesForCrop(cycle.crop)
+  const recommended = 'Recommended actions'
+  const latestObservationDate = cycle.completedDate ?? today()
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (photo.error) return
+    const fields = new FormData(event.currentTarget)
+    const common = {
+      cycleId: cycle.id, observedOn: value(fields, 'observedOn'), notes: value(fields, 'notes'),
+      customerVisible: fields.has('customerVisible'),
+    }
+    let entry: ObservationInput
+    if (isStage) {
+      entry = { ...common, kind: 'stage', stageKey: value(fields, 'stageKey') }
+    } else {
+      const assessment = { ...unassessed, recommendedActions: value(fields, 'recommendedActions') }
+      for (const key of assessmentFields) Object.assign(assessment, { [key]: value(fields, key) })
+      entry = { ...common, kind: 'assessment', assessment }
+    }
+    if (await portal.observe(entry, photo.file)) onDone()
+  }
+  const notesLabel = isStage ? 'Observation notes' : 'Additional observations'
+  return <section className="fm-detail-box fm-subeditor" aria-label={isStage ? 'Development stage entry' : 'Field assessment entry'}>
+    <SectionHead title={isStage ? 'Record a development stage' : 'Record field conditions'}
+      description={isStage
+        ? 'Choose the stage you actually observed. The calendar will never select it for you.'
+        : 'Describe what you saw in the field. These ratings are qualitative observations, not measurements.'} />
+    <form className="stack" onSubmit={submit}>
+      <div className="form-grid">
+        <Field label="Observation date"><input aria-label="Observation date" name="observedOn" type="date" min={cycle.startDate} max={latestObservationDate} defaultValue={latestObservationDate} required /></Field>
+        {isStage ? <Field label="Observed stage">
+          <select aria-label="Observed stage" name="stageKey" defaultValue="" required>
+            <option value="" disabled>Select a stage for {cycle.crop}</option>
+            {options.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </Field> : assessmentFields.map((key) => <Field key={key} label={assessmentFieldLabels[key]}>
+          <select aria-label={assessmentFieldLabels[key]} name={key} defaultValue="not_assessed">
+            {Object.entries(assessmentChoices[key]).map(([choice, label]) => <option key={choice} value={choice}>{label}</option>)}
+          </select>
+        </Field>)}
+        <Field label={notesLabel} full hint={isStage ? 'Optional. Note where you observed it and any variation across the plot.' : 'Optional. Record context for the conditions you observed.'}>
+          <textarea aria-label={notesLabel} name="notes" rows={3} maxLength={2400}
+            placeholder={isStage ? 'e.g. Silks were visible in the south rows.' : 'e.g. Lower rows stayed wet after yesterday’s rain.'} />
+        </Field>
+        {!isStage ? <Field label={recommended} full>
+          <textarea aria-label={recommended} name="recommendedActions" rows={3} maxLength={1600}
+            placeholder="e.g. Inspect the lower rows after drainage." />
+        </Field> : null}
+        <PhotoPicker label="Supporting photo" selection={photo} onChange={setPhoto} />
+        <label className="fm-visibility fm-full">
+          <input type="checkbox" name="customerVisible" aria-label="Share observation with customer" defaultChecked={isStage} />
+          <span><strong>Share observation with customer</strong><small>Shared entries and photos may appear in their timeline and farm report.</small></span>
+        </label>
+      </div>
+      <Feedback error={portal.error} />
+      <FormButtons submit={isStage ? 'Save stage observation' : 'Save field assessment'} busy={portal.busy || Boolean(photo.error)} onCancel={onCancel} />
+    </form>
+  </section>
+}
+
+type CycleAction = 'stage' | 'assessment' | 'planting' | 'estimate' | 'completion'
+
+function ScheduleForm({ cycle, kind, portal, onDone, onCancel }: {
+  cycle: Cycle; kind: Exclude<CycleAction, 'stage' | 'assessment'>; portal: Portal; onDone: () => void; onCancel: () => void
+}) {
+  const planting = kind === 'planting'
+  const estimate = kind === 'estimate'
+  const label = planting ? 'Actual planting date' : estimate ? 'Estimated harvest date' : 'Actual completion date'
+  const submitLabel = planting ? 'Save planting date' : estimate ? 'Save harvest estimate' : 'Save completion'
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
-    const ok = await portal.send({
-      action: 'cycle.update', cycleId: cycle.id,
-      status, stage: value(fields, 'stage') as Stage,
-      progress: status === 'completed' ? 100 : Number(value(fields, 'progress')),
-    }, 'Crop progress updated.')
-    if (ok) onClose()
+    const date = value(fields, 'date')
+    const ok = planting
+      ? await portal.send({ action: 'cycle.planting', cycleId: cycle.id, plantingDate: date }, 'Actual planting date saved.')
+      : estimate
+        ? await portal.send({ action: 'cycle.estimate', cycleId: cycle.id, targetDate: date, reason: value(fields, 'reason') }, 'Estimated harvest date revised.')
+        : await portal.send({ action: 'cycle.complete', cycleId: cycle.id, completedDate: date }, 'Actual completion recorded.')
+    if (ok) onDone()
   }
-  return <Editor title={'Update ' + cycle.crop + ' cycle'} description="Progress is a field estimate, not a prediction of yield." onClose={onClose}>
+  return <section className="fm-detail-box fm-subeditor" aria-label={label + ' entry'}>
+    <SectionHead title={planting ? 'Record the planting date' : estimate ? 'Revise the harvest estimate' : 'Record actual completion'}
+      description={planting
+        ? 'Use the actual date the crop was planted, not the start of land preparation.'
+        : estimate
+          ? 'This updates the production timeline. The previous estimate, reason and editor stay in the staff record.'
+          : 'Use the actual date that the cycle finished. This freezes its calendar duration without making a maturity assessment.'} />
     <form className="stack" onSubmit={submit}>
       <div className="form-grid">
-        <Field label="Growth stage"><StageSelect value={cycle.stage} /></Field>
-        <Field label="Cycle status"><select aria-label="Cycle status" name="status" value={status} onChange={(event) => setStatus(event.target.value as CycleStatus)}>
-          {Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select></Field>
-        <Field label="Progress (%)" hint={status === 'completed' ? 'Completed cycles are recorded at 100%.' : 'From 0 to 100.'}>
-          <input aria-label="Progress (%)" name="progress" type="number" min={0} max={100} step={1} defaultValue={cycle.progress} disabled={status === 'completed'} required />
+        <Field label={label} full>
+          <input type="date" name="date" aria-label={label} required min={kind === 'completion' ? cycle.plantingDate ?? undefined : cycle.startDate}
+            max={estimate ? undefined : today()}
+            defaultValue={planting ? cycle.plantingDate ?? '' : estimate ? cycle.targetDate ?? '' : cycle.completedDate ?? ''} />
         </Field>
+        {estimate ? <Field label="Reason for revision" full>
+          <textarea aria-label="Reason for revision" name="reason" rows={3} maxLength={500} required
+            placeholder="e.g. Planting was staggered after heavy rain." />
+        </Field> : null}
       </div>
       <Feedback error={portal.error} />
-      <FormButtons submit="Save cycle progress" busy={portal.busy} onCancel={onClose} />
+      <FormButtons submit={submitLabel} busy={portal.busy} onCancel={onCancel} />
     </form>
+  </section>
+}
+
+function AssessmentDetails({ assessment }: { assessment: Assessment }) {
+  return <>
+    <p className="fm-history-qualitative">Field observations, not measurements</p>
+    <dl className="fm-assessment-values">{assessmentFields.map((key) => <div key={key}>
+      <dt>{assessmentFieldLabels[key]}</dt><dd>{assessmentLabel(key, assessment[key])}</dd>
+    </div>)}</dl>
+    {assessment.recommendedActions ? <p className="fm-entry-note"><strong>Recommended actions: </strong>{assessment.recommendedActions}</p> : null}
+  </>
+}
+
+function ObservationRow({ entry }: { entry: Observation }) {
+  const title = entry.kind === 'stage' ? entry.stageLabel : 'Field assessment'
+  return <li className="fm-history-row">
+    <div className="fm-history-header">
+      <div><p className="fm-entry-kicker">{entry.kind === 'stage' ? 'Development stage' : 'Crop condition'}</p><h3>{title}</h3></div>
+      <Pill tone={entry.customerVisible ? 'green' : 'neutral'}>{entry.customerVisible ? 'Shared with customer' : 'Internal only'}</Pill>
+    </div>
+    <p className="fm-entry-context"><time dateTime={entry.observedOn}>{stamp(entry.observedOn)}</time> · {entry.actorName}</p>
+    {entry.notes ? <p className="fm-entry-note">{entry.notes}</p> : null}
+    {entry.kind === 'assessment' ? <AssessmentDetails assessment={entry.assessment} /> : null}
+    {entry.photoId ? <a className="fm-history-photo" href={'/api/photos/' + entry.photoId} target="_blank" rel="noopener noreferrer">
+      <img src={'/api/photos/' + entry.photoId} alt={'Supporting photograph: ' + title} loading="lazy" />
+      <span><Camera size={15} aria-hidden="true" /> Open supporting photo <ArrowRight size={14} aria-hidden="true" /></span>
+    </a> : null}
+  </li>
+}
+
+function CycleHistory({ observations, revisions }: { observations: Observation[]; revisions: ScheduleRevision[] }) {
+  return <div className="fm-cycle-history">
+    <details className="fm-detail-box">
+      <summary>Observation history <span className="fm-history-count">{observations.length}</span></summary>
+      {observations.length ? <ol className="fm-history-list">{observations.map((entry) => <ObservationRow key={entry.id} entry={entry} />)}</ol>
+        : <p className="fm-detail-empty">No development stage or field assessment recorded yet.</p>}
+    </details>
+    <details className="fm-detail-box">
+      <summary>Harvest estimate revisions <span className="fm-history-count">{revisions.length}</span></summary>
+      {revisions.length ? <ol className="fm-history-list">{revisions.map((entry) => <li className="fm-history-row" key={entry.id}>
+        <h3>{stamp(entry.previousDate)} <span aria-label="changed to">→</span> {stamp(entry.newDate)}</h3>
+        <p className="fm-entry-context"><time dateTime={entry.createdAt}>{stamp(entry.createdAt)}</time> · {entry.actorName}</p>
+        <p className="fm-entry-note">{entry.reason}</p>
+      </li>)}</ol> : <p className="fm-detail-empty">No harvest estimate revisions recorded yet.</p>}
+    </details>
+  </div>
+}
+
+function UpdateCycle({ cycle, portal, onClose }: { cycle: Cycle; portal: Portal; onClose: () => void }) {
+  const [mode, setMode] = useState<CycleAction | null>(null)
+  const editorAnchor = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (mode) {
+      editorAnchor.current?.scrollIntoView({ block: 'start', behavior: 'instant' })
+      editorAnchor.current?.focus({ preventScroll: true })
+    }
+  }, [mode])
+  const observations = historyFor(portal.data.observations, cycle.id)
+  const revisions = portal.data.revisions.filter((event) => event.cycleId === cycle.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const stage = observations.find((entry) => entry.kind === 'stage')
+  const closed = cycle.status === 'completed' && Boolean(cycle.completedDate)
+  const done = () => setMode(null)
+  const choose = (next: CycleAction) => () => setMode(next)
+  return <Editor title={cycle.crop + ' cycle details'} description="The timeline tracks time. Observations are recorded separately by the field team." onClose={onClose}>
+    <div className="stack fm-cycle-details">
+      {!mode ? <Feedback notice={portal.notice} /> : null}
+      <div className="fm-detail-grid">
+        <section className="fm-detail-box"><ProductionTimeline cycle={cycle} /></section>
+        <section className="fm-detail-box">
+          <SectionHead title="Observed development stage" />
+          <p className="fm-detail-stage">{stage?.stageLabel ?? 'Not observed yet'}</p>
+          <p className="fm-detail-empty">{stage ? 'Observed ' + stamp(stage.observedOn) : 'Record what you see in the field.'}</p>
+          <div className="fm-detail-actions">
+            <button className="btn btn-primary" type="button" onClick={choose('stage')}><Leaf size={16} aria-hidden="true" /> Record development stage</button>
+            <button className="btn btn-secondary" type="button" onClick={choose('assessment')}><ClipboardList size={16} aria-hidden="true" /> Record field assessment</button>
+          </div>
+        </section>
+      </div>
+      {!closed ? <div className="fm-detail-box">
+        <SectionHead title="Production dates" description="Keep actual dates separate from the harvest estimate." />
+        <div className="fm-detail-actions">
+          <button className="btn btn-secondary" type="button" onClick={choose('planting')}><Sprout size={16} aria-hidden="true" /> Record planting date</button>
+          <button className="btn btn-secondary" type="button" onClick={choose('estimate')}><CalendarDays size={16} aria-hidden="true" /> Revise harvest estimate</button>
+          <button className="btn btn-secondary" type="button" disabled={!cycle.plantingDate} onClick={choose('completion')}><Check size={16} aria-hidden="true" /> Record completion</button>
+        </div>
+        {!cycle.plantingDate ? <p className="fm-detail-empty fm-date-hint">Record an actual planting date before closing this cycle.</p> : null}
+      </div> : null}
+      {mode ? <div className="fm-editor-anchor" ref={editorAnchor} tabIndex={-1}>
+        {mode === 'stage' || mode === 'assessment' ? <ObservationForm key={mode} kind={mode} cycle={cycle} portal={portal} onDone={done} onCancel={done} /> : null}
+        {mode === 'planting' || mode === 'estimate' || mode === 'completion' ? <ScheduleForm key={mode} kind={mode} cycle={cycle} portal={portal} onDone={done} onCancel={done} /> : null}
+      </div> : null}
+      <CycleHistory observations={observations} revisions={revisions} />
+    </div>
   </Editor>
 }
 
 function NewActivity({ data, portal, cycleId, onClose }: { data: Snapshot; portal: Portal; cycleId?: string; onClose: () => void }) {
   const [kind, setKind] = useState<ActivityKind>('observation')
   const [shared, setShared] = useState(true)
-  const [photo, setPhoto] = useState<File | undefined>()
-  const [localError, setLocalError] = useState('')
-  const [preview, setPreview] = useState('')
-  const fileInput = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (!photo) return
-    const url = URL.createObjectURL(photo)
-    // Keep the preview private to this browser until the form is saved.
-    const id = setTimeout(() => setPreview(url), 0)
-    return () => { clearTimeout(id); URL.revokeObjectURL(url) }
-  }, [photo])
+  const [photo, setPhoto] = useState<PhotoSelection>({})
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (localError) return
+    if (photo.error) return
     const fields = new FormData(event.currentTarget)
     const input: ActivityInput = {
       cycleId: value(fields, 'cycleId'), kind, date: value(fields, 'date'), title: value(fields, 'title'),
       notes: value(fields, 'notes'), customerVisible: shared,
       ...(kind === 'harvest' ? { harvestKg: Number(value(fields, 'weight')) } : {}),
     }
-    if (await portal.upload(input, photo)) onClose()
+    if (await portal.upload(input, photo.file)) onClose()
   }
   return <Editor title="Log a field activity" description="Record what happened on the plot. Choose whether to share the update with its eligible customer." onClose={onClose}>
     <form className="stack" onSubmit={submit}>
@@ -263,39 +469,14 @@ function NewActivity({ data, portal, cycleId, onClose }: { data: Snapshot; porta
         <Field label="Field notes" full hint={kind === 'incident' ? 'Describe observations and the follow-up needed. Incidents are internal by default.' : 'Optional. Note quantities, observations, and any follow-up.'}>
           <textarea aria-label="Field notes" name="notes" rows={3} maxLength={1200} placeholder="What should the next field visit know?" />
         </Field>
-        <div className="fm-photo-area fm-full">
-          <label className="fm-photo-select">
-            <span className="fm-glyph"><Camera size={20} aria-hidden="true" /></span>
-            <span><strong>Progress photo</strong><small id="progress-photo-help">Optional · JPEG, PNG or WebP · up to 5 MB</small></span>
-            <input ref={fileInput} name="photo" type="file" aria-label="Progress photo" aria-describedby="progress-photo-help" accept="image/jpeg,image/png,image/webp" onChange={(event) => {
-              const next = event.target.files?.[0]
-              setPreview('')
-              if (next && next.size > maxPhoto) { setPhoto(undefined); setLocalError('Choose an image no larger than 5 MB.'); return }
-              if (next && !['image/jpeg', 'image/png', 'image/webp'].includes(next.type)) {
-                setPhoto(undefined); setLocalError('Choose a JPEG, PNG or WebP image.'); return
-              }
-              setPhoto(next)
-              setLocalError('')
-            }} />
-          </label>
-          {photo && preview ? <div className="fm-photo-preview">
-            <img src={preview} alt="Selected progress photograph" />
-            <span>{photo.name}</span>
-          </div> : null}
-          {photo || localError ? <button className="fm-text-link" type="button" onClick={() => {
-            if (fileInput.current) fileInput.current.value = ''
-            setPhoto(undefined)
-            setPreview('')
-            setLocalError('')
-          }}><X size={15} aria-hidden="true" /> Remove photo</button> : null}
-        </div>
+        <PhotoPicker label="Progress photo" selection={photo} onChange={setPhoto} />
         <label className="fm-visibility fm-full">
           <input type="checkbox" name="shared" checked={shared} onChange={(event) => setShared(event.target.checked)} />
           <span><strong>Share with customer</strong><small>Shared entries may appear in their timeline and farm report.</small></span>
         </label>
       </div>
-      {localError ? <div className="fm-inline-error" role="alert">{localError}</div> : <Feedback error={portal.error} />}
-      <FormButtons submit="Save activity" busy={portal.busy || Boolean(localError)} onCancel={onClose} />
+      <Feedback error={portal.error} />
+      <FormButtons submit="Save activity" busy={portal.busy || Boolean(photo.error)} onCancel={onClose} />
     </form>
   </Editor>
 }
@@ -407,11 +588,11 @@ export default function ManagerPortal({ initial }: { initial: Snapshot }) {
         </div>
         <div className="fm-overview">
           <section className="panel fm-pane">
-            <SectionHead title="In the ground" description="Active crop cycles and recorded growth stages."
+            <SectionHead title="In the ground" description="Active timelines and development stages observed in the field."
               action={<button className="fm-text-link" type="button" onClick={() => navigate('cycles')}>All cycles <ArrowRight size={16} aria-hidden="true" /></button>} />
             <div className="fm-list">
-              {active.length ? active.slice(0, 2).map((cycle) => <CycleItem key={cycle.id} cycle={cycle} plot={plotById.get(cycle.plotId)} onOpen={() => update(cycle.id)} />)
-                : <Empty title="No active crop cycles" description="Start a cycle from an assigned plot to track its progress." />}
+              {active.length ? active.slice(0, 2).map((cycle) => <CycleItem key={cycle.id} cycle={cycle} plot={plotById.get(cycle.plotId)} observations={data.observations} onOpen={() => update(cycle.id)} />)
+                : <Empty title="No active crop cycles" description="Start a cycle on an assigned plot to record production dates and observations." />}
             </div>
           </section>
           <section className="panel fm-pane">
@@ -439,13 +620,13 @@ export default function ManagerPortal({ initial }: { initial: Snapshot }) {
         </section>
       </> : null}
       {tab === 'cycles' ? <>
-        <PageHead eyebrow="Field ledger" title="Crop cycles" description="Track what’s growing on each plot, from preparation to harvest."
+        <PageHead eyebrow="Field ledger" title="Crop cycles" description="Track the production calendar and what you observe in the field."
           action={<button className="btn btn-primary" type="button" onClick={() => start()} disabled={!data.plots.length || busy}><Plus size={18} aria-hidden="true" /> Start a cycle</button>} />
         {editor?.type === 'cycle' ? <NewCycle key={editor.plotId ?? 'new'} data={data} portal={portal} plotId={editor.plotId} onClose={close} /> : null}
         {editingCycle ? <UpdateCycle key={editingCycle.id} cycle={editingCycle} portal={portal} onClose={close} /> : null}
         <section className="panel fm-pane">
           <SectionHead title="Season records" description={'Across ' + data.plots.length + ' assigned plot' + (data.plots.length === 1 ? '' : 's') + '.'} />
-          {data.cycles.length ? <div className="fm-plot-grid">{data.cycles.map((cycle) => <CycleItem key={cycle.id} cycle={cycle} plot={plotById.get(cycle.plotId)} onOpen={() => update(cycle.id)} onLog={() => log(cycle.id)} />)}</div>
+          {data.cycles.length ? <div className="fm-plot-grid">{data.cycles.map((cycle) => <CycleItem key={cycle.id} cycle={cycle} plot={plotById.get(cycle.plotId)} observations={data.observations} onOpen={() => update(cycle.id)} onLog={() => log(cycle.id)} />)}</div>
             : <Empty title="No crop cycles yet" description="Choose Start a cycle to create the first season record." />}
         </section>
       </> : null}

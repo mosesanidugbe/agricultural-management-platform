@@ -5,7 +5,13 @@ import {
   Activity as ActivityIcon, ArrowDownToLine, ArrowRight, CalendarDays, Camera, Check, CircleDollarSign,
   ClipboardList, FileText, Grid2X2, Layers, MapPin, Plus, RefreshCw, ShieldCheck, Sprout, UserRoundPlus, Users, Wheat, X,
 } from 'lucide-react'
-import { activityKinds, arrangements, type Activity, type Allocation, type Arrangement, type Command, type Cycle, type Snapshot } from '../lib/contracts'
+import {
+  activityKinds, arrangements, assessmentFieldLabels, assessmentLabel, type Activity, type Allocation,
+  type Arrangement, type Assessment, type AssessmentField, type Command, type Cycle, type Observation,
+  type ScheduleRevision, type Snapshot,
+} from '../lib/contracts'
+import { productionTimeline } from '../lib/production-timeline'
+import { ProductionTimeline } from './ProductionTimeline'
 import { Empty, Feedback, Metric, PageHead, Pill, PortalShell, SectionHead, usePortal } from './ui'
 import './admin.css'
 
@@ -65,7 +71,7 @@ function Actions({ busy, onCancel, label }: { busy: boolean; onCancel: () => voi
   )
 }
 
-function LastSevenDays({ all }: { all: Activity[] }) {
+function LastSevenDays({ all }: { all: Pick<Activity,'date'|'customerVisible'>[] }) {
   const anchor = new Date(newest(all)[0]?.date ?? today())
   const max = 7
   const days = Array.from({ length: max }, (_, i) => {
@@ -79,8 +85,8 @@ function LastSevenDays({ all }: { all: Activity[] }) {
   const total = days.reduce((sum, d) => sum + d.count, 0)
   return (
     <section className="panel admin-chart">
-      <SectionHead title="Field activity" description="Logged work · 7 days ending at the latest update" />
-      <div className="admin-chart-meta"><strong>{total}</strong><span>{total === 1 ? 'activity recorded' : 'activities recorded'}</span></div>
+      <SectionHead title="Field activity" description="Work logs and observations · 7 days ending at the latest update" />
+      <div className="admin-chart-meta"><strong>{total}</strong><span>{total === 1 ? 'entry recorded' : 'entries recorded'}</span></div>
       <div className="admin-chart-bars" role="list" aria-label="Daily field activity">
         {days.map(({ day, count, shared }) => (
           <div className="admin-chart-col" key={day.toISOString()} role="listitem">
@@ -165,7 +171,7 @@ function IntroArt() {
 function Overview({ data, go }: { data: Snapshot; go: (s: string) => void }) {
   const allocations = activeAllocations(data)
   const active = data.cycles.filter(c => c.status === 'active')
-  const openTasks = data.tasks.filter(t => !t.complete).length
+  const overdue = data.cycles.filter(c => productionTimeline(c).state === 'overdue').length
   const harvest = data.activities.reduce((sum, a) => sum + (a.harvestKg ?? 0), 0)
   return (
     <>
@@ -182,11 +188,11 @@ function Overview({ data, go }: { data: Snapshot; go: (s: string) => void }) {
       <div className="metric-grid admin-metrics">
         <Metric label="Plots on record" value={numbers.format(data.plots.length)} detail={numbers.format(data.farms.length) + (data.farms.length === 1 ? ' farm · ' : ' farms · ') + numbers.format(data.plots.reduce((sum, p) => sum + p.areaHa, 0)) + ' ha'} icon={MapPin} />
         <Metric label="Active allocations" value={numbers.format(allocations.length)} detail={numbers.format(data.users.filter(u => u.role === 'customer' && u.active).length) + ' active customer accounts'} icon={Users} />
-        <Metric label="Active crop cycles" value={numbers.format(active.length)} detail={numbers.format(openTasks) + ' open field tasks'} icon={Sprout} />
+        <Metric label="Active crop cycles" value={numbers.format(active.length)} detail={overdue ? numbers.format(overdue) + ' past estimated harvest' : 'No cycles past estimated harvest'} icon={Sprout} />
         <Metric label="Harvest recorded" value={numbers.format(harvest) + ' kg'} detail="Across all recorded cycles" icon={Wheat} />
       </div>
       <div className="admin-analytics">
-        <LastSevenDays all={data.activities} />
+        <LastSevenDays all={[...data.activities, ...data.observations.map(o => ({ date: o.observedOn, customerVisible: o.customerVisible }))]} />
         <PlanBreakdown allocations={allocations} />
       </div>
       <section className="panel">
@@ -349,43 +355,158 @@ function Land({ data, send, busy }: PanelProps) {
   )
 }
 
-function CycleTable({ data, cycles }: { data: Snapshot; cycles: Cycle[] }) {
+const timelineLabels = {
+  overdue: 'Overdue', scheduled: 'Within growing period', upcoming: 'Upcoming', unavailable: 'Dates needed', completed: 'Completed',
+} as const
+type TimelineState = keyof typeof timelineLabels
+const timelinePriority: Record<TimelineState,number> = { overdue: 0, unavailable: 1, scheduled: 2, upcoming: 3, completed: 4 }
+const assessmentFields = Object.keys(assessmentFieldLabels) as AssessmentField[]
+const currentFirst = (a: Observation,b: Observation) => b.observedOn.localeCompare(a.observedOn) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)
+const assessmentTone = (condition: Assessment['overall']) => condition === 'good' ? 'green' : condition === 'fair' ? 'amber' : condition === 'poor' ? 'danger' : 'neutral'
+
+function CycleTable({ data, cycles, stateFilter }: { data: Snapshot; cycles: Cycle[]; stateFilter: TimelineState | '' }) {
   const plots = new Map(data.plots.map(p => [p.id,p]))
-  if (!cycles.length) return <Empty title="No matching cycles" description="The field team’s active and completed production cycles appear here." />
+  const observed = new Map<string,Observation[]>()
+  for (const entry of [...data.observations].sort(currentFirst)) {
+    const list = observed.get(entry.cycleId)
+    if (list) list.push(entry)
+    else observed.set(entry.cycleId,[entry])
+  }
+  const rows = cycles.map(cycle => ({ cycle, timeline: productionTimeline(cycle) }))
+    .filter(({timeline}) => !stateFilter || timeline.state === stateFilter)
+    .sort((a,b) => timelinePriority[a.timeline.state] - timelinePriority[b.timeline.state]
+      || (b.timeline.overdueDays ?? 0) - (a.timeline.overdueDays ?? 0)
+      || a.cycle.crop.localeCompare(b.cycle.crop))
+  if (!rows.length) return <Empty title="No matching cycles" description="Change the farm or timeline status to see more production cycles." />
   return <ul className="admin-cycle-list">
-    {cycles.map(c => <li key={c.id}>
-      <div><strong>{c.crop}</strong><span>{plots.get(c.plotId)?.code ?? 'Plot'} · {c.variety || 'Variety not set'}</span></div>
-      <div><strong>{c.stage}</strong><span>{numbers.format(c.progress)}% recorded progress</span><progress max={100} value={c.progress} aria-label={c.crop + ' progress'} /></div>
-      <div><strong>{humanDate(c.startDate)}</strong><span>Started</span></div>
-      <div><Pill tone={c.status === 'active' ? 'green' : c.status === 'planned' ? 'amber' : 'neutral'}>{c.status[0].toUpperCase() + c.status.slice(1)}</Pill></div>
-    </li>)}
+    {rows.map(({cycle, timeline}) => {
+      const history = observed.get(cycle.id) ?? []
+      const stage = history.find(o => o.kind === 'stage')
+      const assessment = history.find(o => o.kind === 'assessment')
+      return <li key={cycle.id} data-schedule={timeline.state}>
+        <header className="admin-cycle-head">
+          <div><h3>{cycle.crop}</h3><p>{plots.get(cycle.plotId)?.code ?? 'Plot'} · {cycle.variety || 'Variety not set'}</p></div>
+          {timeline.state === 'overdue' && <Pill tone="danger">Past estimated harvest</Pill>}
+        </header>
+        <div className="admin-cycle-body">
+          <ProductionTimeline cycle={cycle} />
+          <div className="admin-field-readings" role="group" aria-label={'Field observations for ' + cycle.crop}>
+            <div>
+              <span>Observed development stage</span>
+              {stage ? <><strong>{stage.stageLabel}</strong><time dateTime={stage.observedOn}>{humanDate(stage.observedOn)}</time></>
+                : <strong>No stage recorded</strong>}
+            </div>
+            <div>
+              <span>Latest field assessment</span>
+              {assessment ? <><Pill tone={assessmentTone(assessment.assessment.overall)}>{assessmentLabel('overall',assessment.assessment.overall)}</Pill><time dateTime={assessment.observedOn}>{humanDate(assessment.observedOn)}</time></>
+                : <strong>Awaiting assessment</strong>}
+            </div>
+          </div>
+        </div>
+      </li>
+    })}
+  </ul>
+}
+
+function Observations({ rows, cycleName, plotName }: { rows: Observation[]; cycleName: Map<string,string>; plotName: Map<string,string> }) {
+  if (!rows.length) return <Empty title="No observations in this view" description="Recorded stages and qualitative field checks will appear here." />
+  return <ul className="admin-feed admin-observation-feed" aria-label="Recorded stage and assessment history">
+    {[...rows].sort(currentFirst).map(entry => (
+      <li key={entry.id}>
+        <span className="admin-feed-icon" aria-hidden="true">{entry.kind === 'stage' ? <Sprout size={18} /> : <ClipboardList size={18} />}</span>
+        <div className="admin-feed-copy">
+          <strong>{entry.kind === 'stage' ? entry.stageLabel : 'Field condition assessment'}</strong>
+          <span>{plotName.get(entry.plotId) ?? 'Plot'} · {cycleName.get(entry.cycleId) ?? 'Crop'} · {entry.actorName}</span>
+          {entry.kind === 'assessment' && <>
+            <dl className="admin-assessment-values">{assessmentFields.map(field => (
+              <div key={field}><dt>{assessmentFieldLabels[field]}</dt><dd>{assessmentLabel(field,entry.assessment[field])}</dd></div>
+            ))}</dl>
+            {entry.assessment.recommendedActions && <p><b>Recommended actions:</b> {entry.assessment.recommendedActions}</p>}
+          </>}
+          {entry.notes && <p>{entry.notes}</p>}
+          {entry.photoId && <a className="admin-text-action" href={'/api/photos/' + entry.photoId} target="_blank" rel="noreferrer"><Camera size={15} aria-hidden="true" /> View observation photo</a>}
+        </div>
+        <div className="admin-feed-label">
+          <time dateTime={entry.observedOn}>{humanDate(entry.observedOn)}</time>
+          <Pill tone={entry.customerVisible ? 'green' : 'neutral'}>{entry.customerVisible ? 'Shared' : 'Internal'}</Pill>
+        </div>
+      </li>
+    ))}
+  </ul>
+}
+
+function HarvestRevisions({ rows, cycleName, plotName }: { rows: ScheduleRevision[]; cycleName: Map<string,string>; plotName: Map<string,string> }) {
+  if (!rows.length) return <Empty title="No estimate changes in this view" description="When the estimated harvest date changes, its previous date and the reason are recorded here." />
+  return <ul className="admin-feed" aria-label="Estimated harvest date revision history">
+    {[...rows].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(change => (
+      <li key={change.id}>
+        <span className="admin-feed-icon" aria-hidden="true"><CalendarDays size={18} /></span>
+        <div className="admin-feed-copy">
+          <strong>{cycleName.get(change.cycleId) ?? 'Crop'} · {plotName.get(change.plotId) ?? 'Plot'}</strong>
+          <span>{change.actorName}</span>
+          <p><b>Previous:</b> {change.previousDate ? humanDate(change.previousDate) : 'Not set'} · <b>New:</b> {humanDate(change.newDate)}</p>
+          <p><b>Reason:</b> {change.reason}</p>
+        </div>
+        <div className="admin-feed-label"><time dateTime={change.createdAt}>{dateTime.format(new Date(change.createdAt))}</time><Pill tone="neutral">Internal</Pill></div>
+      </li>
+    ))}
   </ul>
 }
 
 function Operations({ data, refresh, busy }: { data: Snapshot; refresh: () => Promise<boolean>; busy: boolean }) {
   const [farmId, setFarmId] = useState('')
+  const [stateFilter, setStateFilter] = useState<TimelineState | ''>('')
+  const [historyCycle, setHistoryCycle] = useState('')
   const plotIds = new Set(data.plots.filter(p => !farmId || p.farmId === farmId).map(p => p.id))
   const cycles = data.cycles.filter(c => plotIds.has(c.plotId))
   const logs = { ...data, activities: data.activities.filter(a => plotIds.has(a.plotId)) }
+  const observations = data.observations.filter(o => plotIds.has(o.plotId))
+  const singleHistory = cycles.some(c => c.id === historyCycle) ? historyCycle : ''
+  const revisions = data.revisions.filter(r => plotIds.has(r.plotId) && (!singleHistory || r.cycleId === singleHistory))
   const expenses = data.expenses.filter(e => plotIds.has(e.plotId))
   const spend = expenses.reduce((sum, e) => sum + e.amountNgn, 0)
   const harvest = logs.activities.filter(a => a.kind === 'harvest')
   const totals = harvest.reduce((sum, a) => sum + (a.harvestKg ?? 0), 0)
   const cycleName = new Map(cycles.map(c => [c.id, c.crop]))
+  const plotName = new Map(data.plots.map(p => [p.id, p.code]))
+  const stateCounts = cycles.reduce<Record<TimelineState,number>>((counts,cycle) => {
+    counts[productionTimeline(cycle).state]++
+    return counts
+  }, { upcoming:0, scheduled:0, overdue:0, completed:0, unavailable:0 })
   const expenseTotals = new Map<string, number>()
   for (const e of expenses) expenseTotals.set(e.category, (expenseTotals.get(e.category) ?? 0) + e.amountNgn)
   const categories = [...expenseTotals].sort((a,b) => b[1] - a[1])
   return (
     <>
-      <PageHead eyebrow="Field desk · Monitoring" title="Farm operations" description="Track production, verify field entries, and review recorded inputs and harvests." action={<button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void refresh()}><RefreshCw size={16} /> {busy ? "Refreshing…" : "Refresh operations"}</button>} />
-      <div className="panel admin-pane-filter"><label className="field">Farm filter<select aria-label="Farm filter" value={farmId} onChange={e => setFarmId(e.target.value)}><option value="">All farms</option>{data.farms.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
+      <PageHead eyebrow="Field desk · Monitoring" title="Farm operations" description="Track the growing calendar, review what the field team observed, and reconcile recorded inputs and harvests." action={<button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void refresh()}><RefreshCw size={16} /> {busy ? "Refreshing…" : "Refresh operations"}</button>} />
+      <div className="panel admin-pane-filter"><label className="field">Farm filter<select aria-label="Farm filter" value={farmId} onChange={e => { setFarmId(e.target.value); setHistoryCycle('') }}><option value="">All farms</option>{data.farms.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
       <div className="metric-grid admin-metrics">
-        <Metric label="Crop cycles" value={numbers.format(cycles.length)} detail={cycles.filter(c => c.status === 'active').length + ' active'} icon={Sprout} />
-        <Metric label="Field entries" value={numbers.format(logs.activities.length)} detail={logs.activities.filter(a => a.kind === 'incident').length + ' incidents recorded'} icon={ActivityIcon} />
+        <Metric label="Crop cycles" value={numbers.format(cycles.length)} detail={stateCounts.overdue + ' past estimated harvest'} icon={Sprout} />
+        <Metric label="Field entries" value={numbers.format(logs.activities.length + observations.length)} detail={observations.length + ' stage and assessment entries'} icon={ActivityIcon} />
         <Metric label="Recorded expenses" value={currency.format(spend)} detail={expenses.length + ' input and expense entries'} icon={CircleDollarSign} />
         <Metric label="Recorded harvest" value={numbers.format(totals) + ' kg'} detail={harvest.length + ' harvest entries'} icon={Wheat} />
       </div>
-      <section className="panel"><SectionHead title="Production cycles" description="Field-reported stages and progress, not yield forecasts." /><CycleTable data={data} cycles={cycles} /></section>
+      <section className="panel">
+        <SectionHead title="Production timelines" description="Elapsed time tracks the schedule. Development stages reflect field observations, not time or predicted yield." />
+        <div className="admin-schedule-controls">
+          <label className="field">Timeline status<select aria-label="Timeline status" value={stateFilter} onChange={e => setStateFilter(e.target.value as TimelineState | '')}><option value="">All cycles</option>{(Object.keys(timelineLabels) as TimelineState[]).map(state => <option value={state} key={state}>{timelineLabels[state]} ({stateCounts[state]})</option>)}</select></label>
+          <div className="admin-status-rollup" role="group" aria-label="Schedule summary">
+            <Pill tone={stateCounts.overdue ? 'danger' : 'neutral'}>{stateCounts.overdue} overdue</Pill>
+            <Pill tone={stateCounts.unavailable ? 'amber' : 'neutral'}>{stateCounts.unavailable} need dates</Pill>
+            <Pill tone="green">{stateCounts.completed} completed</Pill>
+          </div>
+        </div>
+        <CycleTable data={data} cycles={cycles} stateFilter={stateFilter} />
+      </section>
+      <section className="panel">
+        <SectionHead title="Observation history" description="Dated stages and qualitative field assessments. Not sensor or lab measurements." />
+        <div className="admin-filter admin-observation-filter"><label className="field">History cycle<select aria-label="History cycle" value={singleHistory} onChange={e => setHistoryCycle(e.target.value)}><option value="">All cycles</option>{cycles.map(c => <option key={c.id} value={c.id}>{c.crop} · {plotName.get(c.plotId) ?? 'Plot'} · {humanDate(c.startDate)}</option>)}</select></label></div>
+        <Observations rows={observations.filter(o => !singleHistory || o.cycleId === singleHistory)} cycleName={cycleName} plotName={plotName} />
+      </section>
+      <section className="panel">
+        <SectionHead title="Harvest estimate history" description={singleHistory ? 'Staff-only revisions for the selected history cycle.' : 'Staff-only audit of previous dates, revised dates, and reasons.'} />
+        <HarvestRevisions rows={revisions} cycleName={cycleName} plotName={plotName} />
+      </section>
       <div className="admin-analytics">
         <section className="panel">
           <SectionHead title="Expense breakdown" description="Recorded NGN costs, grouped by category" />
@@ -421,7 +542,7 @@ function Reports({ data, send, busy }: PanelProps) {
           <div className="form-grid">
             <label className="field">Customer<select aria-label="Customer" name="customer" value={customer} onChange={e => setCustomer(e.target.value)} required><option value="" disabled>Choose a customer</option>{availableCustomers.map(u => <option value={u.id} key={u.id}>{u.name}</option>)}</select></label>
             <label className="field">Plot<select aria-label="Plot" key={customer} name="plot" required defaultValue="" disabled={!availablePlots.length}><option value="" disabled>Choose an allocated plot</option>{availablePlots.map(p => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></label>
-            <label className="field admin-full">Report title<input name="title" required maxLength={160} placeholder="e.g. December crop progress" /></label>
+            <label className="field admin-full">Report title<input name="title" required maxLength={160} placeholder="e.g. December production update" /></label>
           </div>
           <Actions busy={busy} onCancel={close} label="Generate report" />
         </form>

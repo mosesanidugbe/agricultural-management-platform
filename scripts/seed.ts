@@ -4,10 +4,12 @@ import { hashPassword } from '../lib/password'
 import { branding,demoMode,orgSlug,DEMO_ACCOUNTS,DEMO_PASSWORD } from '../lib/config'
 import { sanitizePhoto } from '../lib/media'
 import { runCommand } from '../lib/store'
-import type { Principal } from '../lib/contracts'
+import { unassessed, type Assessment,type Principal } from '../lib/contracts'
+import { stagesForCrop } from '../lib/crop-stages'
+import {farmToday} from '../lib/production-timeline'
 import type { PoolClient } from 'pg'
 
-const day=(offset:number)=>new Date(Date.now()+offset*86_400_000).toISOString().slice(0,10)
+const day=(offset:number)=>farmToday(new Date(Date.now()+offset*86_400_000))
 async function uuid(db:PoolClient,sql:string,values:unknown[]){
   const {rows:[row]}=await db.query<{id:string}>(sql+' RETURNING id',values)
   return row.id
@@ -43,15 +45,18 @@ async function seed() {
       grants.push(await uuid(db,'INSERT INTO allocations(org_id,customer_id,plot_id,kind,start_date) VALUES($1,$2,$3,$4,$5)',[org.id,u,p,kind,day(start)]))
     }
     const cycles=[]
-    for(const [plot,crop,variety,start,target,stage,progress,status,allocation] of [
-      [p1,'Tomatoes','Roma VF',-47,28,'Flowering',59,'active',grants[0]],
-      [p2,'Sweet peppers','California Wonder',-105,-8,'Harvest',100,'completed',grants[1]],
-      [p2,'Habanero peppers','Scotch bonnet type',-19,65,'Establishment',24,'active',grants[1]],
-      [p5,'Cassava','Early-bulking trial',-56,215,'Vegetative',32,'active',grants[3]],
-    ] as const){
-      cycles.push(await uuid(db,'INSERT INTO cycles(org_id,plot_id,crop,variety,start_date,target_date,stage,progress,status,allocation_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[org.id,plot,crop,variety,day(start),day(target),stage,progress,status,allocation]))
+    const seasons=[
+      [p1,'Tomatoes','Roma VF',-48,-47,28,null,'active',grants[0]],
+      [p2,'Sweet peppers','California Wonder',-108,-105,-8,-7,'completed',grants[1]],
+      [p2,'Habanero peppers','Scotch bonnet type',-21,-19,65,null,'active',grants[1]],
+      [p5,'Cassava','Early-bulking trial',-59,-56,215,null,'active',grants[3]],
+      [p2,'Maize','Early white',-110,-103,-3,null,'active',grants[1]],
+      [p1,'Tomatoes (next sowing)','Roma VF',8,null,94,null,'planned',grants[0]],
+    ] as const
+    for(const [plot,crop,variety,start,planted,target,complete,status,allocation] of seasons){
+      cycles.push(await uuid(db,'INSERT INTO cycles(org_id,plot_id,crop,variety,start_date,planting_date,target_date,completed_date,status,allocation_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[org.id,plot,crop,variety,day(start),planted===null?null:day(planted),day(target),complete===null?null:day(complete),status,allocation]))
     }
-    const [c1,c2,c3,c4]=cycles
+    const [c1,c2,c3,c4,c5]=cycles
     for(const [cycle,kind,days,title,notes,shared,kg,actor,img] of [
       [c1,'observation',-1,'Flowering across the south rows','The south rows have started flowering. The team photographed one representative plant during the field walk.',true,null,manager,images[1]],
       [c1,'irrigation',-4,'Drip lines checked and flushed','Cleared two blocked emitters along the center bed and rechecked flow.',true,null,manager,null],
@@ -66,6 +71,29 @@ async function seed() {
       const activity=await uuid(db,'INSERT INTO activities(org_id,cycle_id,kind,activity_date,title,notes,customer_visible,harvest_kg,actor_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[org.id,cycle,kind,day(days),title,notes,shared,kg,actor])
       if(img)await db.query('INSERT INTO photos(org_id,activity_id,bytes,width,height) VALUES($1,$2,$3,$4,$5)',[org.id,activity,img.bytes,img.width,img.height])
     }
+    for(const [cycleIndex,offset,key,notes,visible,img] of [
+      [0,-47,'planting','Seedlings were transplanted into prepared tomato beds.',true,null],
+      [0,-16,'vegetative-growth','New leaves and stems are established in the middle rows.',true,null],
+      [0,-1,'flowering','First flowers were observed in the south rows. Other rows were not checked on this visit.',true,images[1]],
+      [1,-7,'harvesting','The team finished the final supervised field picking.',true,null],
+      [2,-9,'establishment','Most observed seedlings were upright and rooted.',true,null],
+      [3,-5,'vegetative-growth','The canopy had expanded in the two rows inspected.',true,null],
+      [4,-32,'tasseling-silking','Tassels and silks were visible on the rows inspected.',true,null],
+      [4,-2,'maturity','Sampled ears showed mature grain. Harvest has not been recorded.',true,null],
+    ] as const) {
+      const crop=seasons[cycleIndex][1]
+      const stage=stagesForCrop(crop).find(x=>x.key===key)
+      if(!stage)throw Error('Invalid fictional stage: '+crop+'/'+key)
+      const observation=await uuid(db,'INSERT INTO cycle_observations(org_id,cycle_id,kind,observed_on,stage_key,stage_label,notes,customer_visible,actor_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[org.id,cycles[cycleIndex],'stage',day(offset),key,stage.label,notes,visible,cycleIndex===3?otherManager:manager])
+      if(img)await db.query('INSERT INTO photos(org_id,observation_id,bytes,width,height) VALUES($1,$2,$3,$4,$5)',[org.id,observation,img.bytes,img.width,img.height])
+    }
+    const conditions:Array<[string,number,Assessment,string,boolean]>=[
+      [c1,-2,{...unassessed,overall:'good',pest:'none_observed',soilMoisture:'moist',weeds:'low',recommendedActions:'Recheck soil at the next scheduled field visit.'},'The team assessed the rows beside the central path only.',true],
+      [c1,-1,{...unassessed,disease:'suspected',recommendedActions:'Ask the field lead to assess the marked plants.'},'Internal note from the north corner. No diagnosis has been confirmed.',false],
+      [c5,-2,{...unassessed,overall:'fair',soilMoisture:'dry',disease:'none_observed',recommendedActions:'Confirm harvest logistics before the next visit.'},'A visual check suggested drier topsoil. No moisture reading was taken.',true],
+    ]
+    for(const [cycle,offset,assessment,notes,visible] of conditions)await db.query('INSERT INTO cycle_observations(org_id,cycle_id,kind,observed_on,assessment,notes,customer_visible,actor_id) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8)',[org.id,cycle,'assessment',day(offset),JSON.stringify(assessment),notes,visible,manager])
+    await db.query('INSERT INTO cycle_estimate_revisions(org_id,cycle_id,previous_date,new_date,reason,actor_id) VALUES($1,$2,$3,$4,$5,$6)',[org.id,c5,day(-9),day(-3),'The team revised the estimate after a field visit and checked availability of harvesting staff.',manager])
     for(const [cycle,when,label,category,amount] of [[c1,-25,'Drip line connectors','Irrigation',23500],[c1,-14,'Stakes and twine','Inputs',42000],[c3,-13,'Nursery trays','Inputs',16000],[c2,-8,'Sorting and grading','Labour',29500],[c1,-2,'Replacement emitters','Irrigation',13500],[c4,-5,'Field crew transport','Logistics',17000]] as const){
       await db.query('INSERT INTO expenses(org_id,cycle_id,expense_date,label,category,amount_ngn) VALUES($1,$2,$3,$4,$5,$6)',[org.id,cycle,day(when),label,category,amount])
     }

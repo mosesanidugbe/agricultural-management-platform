@@ -3,10 +3,11 @@ import { mkdir } from 'node:fs/promises'
 import { PDFDocument } from 'pdf-lib'
 import type { ActivityInput,Command,Snapshot } from '../lib/contracts'
 import { DEMO_PASSWORD } from '../lib/config'
+import { farmToday } from '../lib/production-timeline'
 
 const origin=process.env.APP_ORIGIN||'http://127.0.0.1:3000'
 const headers={Origin:origin,'X-Farm-Request':'1'}
-const today=()=>new Date().toISOString().slice(0,10)
+const today=()=>farmToday()
 const testPass='Fictional-Test-2026!'
 const label=(p:Page,text:string)=>p.getByLabel(text,{exact:true})
 const b=(p:Page,name:string)=>p.getByRole('button',{name,exact:true})
@@ -142,7 +143,7 @@ test('authentication, role boundaries, photo validation and assignment checks',a
   expect(mine.audit).toHaveLength(0)
   expect(mine.users.map(u=>u.id)).toEqual([mine.me.id])
   expect((await command(customer,{action:'farm.create',name:'Forbidden',location:'Demo',description:''})).status()).toBe(403)
-  expect((await command(manager,{action:'cycle.create',crop:'Cassava',variety:'',plotId:foreign.id,startDate:today(),stage:'Planting'})).status()).toBe(404)
+  expect((await command(manager,{action:'cycle.create',crop:'Cassava',variety:'',plotId:foreign.id,startDate:today()})).status()).toBe(404)
   expect((await admin.request.post('/api/commands',{headers:{...headers,Origin:'https://example.invalid'},data:{action:'profile.update',name:'Wrong origin'}})).status()).toBe(403)
   const Activity:ActivityInput={cycleId:validCycle.id,kind:'observation',date:today(),title:'Invalid image attempt',notes:'Demonstration test',customerVisible:true}
   const invalid=await manager.request.post('/api/activity',{headers,multipart:{activity:JSON.stringify(Activity),photo:{name:'not-an-image.jpg',mimeType:'image/jpeg',buffer:Buffer.from('This synthetic file is not JPEG.')}}})
@@ -177,6 +178,110 @@ test('each role fits desktop and phone layouts and renders its dedicated home',a
     expect(errors).toEqual([])
     await context.close()
   }
+})
+
+test('manager observes maize on mobile, revises with a reason, and customers see the time and observation separately',async({browser})=>{
+  const manager=await browser.newContext({viewport:{width:390,height:844}}), customer=await browser.newContext(),
+    other=await browser.newContext(), admin=await browser.newContext()
+  const m=await manager.newPage(), c=await customer.newPage(), a=await admin.newPage()
+  await uiLogin(m,'manager@demo.example')
+  const desk=await state(manager), maize=desk.cycles.find(x=>x.crop==='Maize')!
+  const original=desk.observations.find(x=>x.cycleId===maize.id&&x.kind==='stage')!
+  expect(original.stageLabel).toBe('Maturity')
+  await nav(m,'Crop cycles')
+  await b(m,'Open Maize cycle').click()
+  const timeline=m.getByRole('region',{name:'Maize cycle details',exact:true}).getByRole('region',{name:'Production timeline: Maize',exact:true})
+  await expect(timeline.getByText('3 days overdue',{exact:true})).toBeVisible()
+  await expect(timeline.getByRole('progressbar',{name:'Expected growing period elapsed'})).toHaveAttribute('value','100')
+  await b(m,'Record development stage').click()
+  await label(m,'Observed stage').selectOption('harvesting')
+  await label(m,'Observation date').fill(today())
+  await label(m,'Observation notes').fill('Hand picking observed in the marked rows.')
+  await label(m,'Supporting photo').setInputFiles('assets/seed-growth.jpg')
+  await label(m,'Share observation with customer').check()
+  await b(m,'Save stage observation').click()
+  await expect.poll(async()=>(await state(manager)).observations.find(x=>x.notes==='Hand picking observed in the marked rows.')?.photoId).toBeTruthy()
+  await b(m,'Record field assessment').click()
+  await label(m,'Overall crop condition').selectOption('fair')
+  await label(m,'Additional observations').fill('Private staff walkthrough: verify irrigation schedule.')
+  await label(m,'Recommended actions').fill('Review the supply schedule.')
+  await label(m,'Supporting photo').setInputFiles('assets/seed-field.jpg')
+  await expect(label(m,'Share observation with customer')).not.toBeChecked()
+  await b(m,'Save field assessment').click()
+  await expect.poll(async()=>(await state(manager)).observations.some(x=>x.notes.includes('Private staff walkthrough'))).toBe(true)
+
+  await b(m,'Revise harvest estimate').click()
+  const next=farmToday(new Date(Date.now()+9*86400000))
+  await label(m,'Estimated harvest date').fill(next)
+  await label(m,'Reason for revision').fill('Illustrative staffing change delayed the harvest window.')
+  await b(m,'Save harvest estimate').click()
+  await expect(timeline.getByText('Within estimated window',{exact:true})).toBeVisible()
+  const staff=await state(manager)
+  const shared=staff.observations.find(x=>x.notes==='Hand picking observed in the marked rows.')!
+  const privateAssessment=staff.observations.find(x=>x.notes.includes('Private staff walkthrough'))!
+  expect(privateAssessment.customerVisible).toBe(false)
+  expect(privateAssessment.assessment?.soilMoisture).toBe('not_assessed')
+  expect(staff.revisions.find(x=>x.cycleId===maize.id)).toMatchObject({previousDate:maize.targetDate,newDate:next,reason:'Illustrative staffing change delayed the harvest window.'})
+  expect(staff.observations.find(x=>x.cycleId===maize.id&&x.kind==='stage')).toMatchObject({id:shared.id,stageLabel:'Harvesting'})
+  await uiLogin(c,'customer@demo.example')
+  await nav(c,'Farm updates')
+  await expect(c.getByRole('heading',{name:'Harvesting',exact:true}).first()).toBeVisible()
+  await expect(c.getByText('Hand picking observed in the marked rows.',{exact:true})).toBeVisible()
+  await expect(c.getByText(/Private staff walkthrough/)).toHaveCount(0)
+  expect((await state(customer)).revisions).toEqual([])
+  expect((await customer.request.get('/api/photos/'+shared.photoId)).status()).toBe(200)
+  expect((await customer.request.get('/api/photos/'+privateAssessment.photoId)).status()).toBe(404)
+  await apiLogin(other,'other-customer@demo.example')
+  expect((await other.request.get('/api/photos/'+shared.photoId)).status()).toBe(404)
+  await uiLogin(a,'admin@demo.example')
+  await nav(a,'Operations')
+  await expect(a.getByText('Reason: Illustrative staffing change delayed the harvest window.',{exact:true})).toBeVisible()
+  await b(m,'Record completion').click()
+  await label(m,'Actual completion date').fill(today())
+  await b(m,'Save completion').click()
+  await expect(timeline.getByText('Completed',{exact:true})).toBeVisible()
+  await expect(timeline.getByText('Actual growing duration',{exact:true})).toBeVisible()
+  expect((await state(manager)).cycles.find(x=>x.id===maize.id)?.completedDate).toBe(today())
+  await nav(a,'Reports')
+  await b(a,'New report').click()
+  const plot=staff.plots.find(x=>x.id===maize.plotId)!
+  const customerId=(await state(customer)).me.id
+  await label(a,'Customer').selectOption(customerId)
+  await label(a,'Plot').selectOption(plot.id)
+  await label(a,'Report title').fill('Maize production timeline')
+  await b(a,'Generate report').click()
+  const link=a.getByRole('link',{name:'Download PDF: Maize production timeline'})
+  const pdf=await customer.request.get((await link.getAttribute('href'))!)
+  expect(pdf.status()).toBe(200)
+  expect((await PDFDocument.load(await pdf.body())).getTitle()).toBe('Maize production timeline')
+  await Promise.all([manager.close(),customer.close(),other.close(),admin.close()])
+})
+
+test('server rejects false dates, inapplicable stages, blank reasons and unassigned observation or estimate edits',async({browser})=>{
+  const manager=await browser.newContext(), stranger=await browser.newContext(), customer=await browser.newContext()
+  await apiLogin(manager,'manager@demo.example')
+  await apiLogin(stranger,'other-manager@demo.example')
+  await apiLogin(customer,'customer@demo.example')
+  const m=await state(manager), maize=m.cycles.find(x=>x.crop==='Maize')!
+  const dateAfter=farmToday(new Date(Date.now()+86400000))
+  const observation={kind:'stage',cycleId:maize.id,stageKey:'maturity',observedOn:today(),customerVisible:true,notes:'This write should fail.'}
+  const post=(ctx:BrowserContext,override={})=>ctx.request.post('/api/observations',{headers,multipart:{observation:JSON.stringify({...observation,...override})}})
+  // These use the seeded, still-open tomato cycle for chronology/validation independently of the maize browser test.
+  const tomato=m.cycles.find(x=>x.crop==='Tomatoes')!
+  expect((await post(customer)).status()).toBe(403)
+  expect((await post(stranger)).status()).toBe(404)
+  expect((await post(manager,{stageKey:'fruit-set'})).status()).toBe(400)
+  expect((await post(manager,{cycleId:tomato.id,observedOn:dateAfter,stageKey:'flowering'})).status()).toBe(400)
+  expect((await command(stranger,{action:'cycle.estimate',cycleId:tomato.id,targetDate:dateAfter,reason:'Not assigned'})).status()).toBe(404)
+  expect((await command(customer,{action:'cycle.estimate',cycleId:tomato.id,targetDate:dateAfter,reason:'Not a manager'})).status()).toBe(403)
+  expect((await command(manager,{action:'cycle.estimate',cycleId:tomato.id,targetDate:dateAfter,reason:'  '})).status()).toBe(400)
+  expect((await command(manager,{action:'cycle.estimate',cycleId:tomato.id,targetDate:tomato.plantingDate!,reason:'Invalid zero growing days'})).status()).toBe(400)
+  expect((await command(manager,{action:'cycle.planting',cycleId:tomato.id,plantingDate:dateAfter})).status()).toBe(400)
+  expect((await command(manager,{action:'cycle.complete',cycleId:tomato.id,completedDate:dateAfter})).status()).toBe(400)
+  const old=await manager.request.post('/api/commands',{headers,data:{action:'cycle.update',cycleId:tomato.id,stage:'Flowering',status:'active',progress:75}})
+  expect(old.status()).toBe(400)
+  expect((await state(manager)).cycles.every(x=>!('progress' in x)&&!('stage' in x))).toBe(true)
+  await Promise.all([manager.close(),stranger.close(),customer.close()])
 })
 
 test('overlapping allocations conflict and a reassigned plot never carries a previous customer’s records',async({browser})=>{

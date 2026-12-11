@@ -1,9 +1,10 @@
 import type { PoolClient, QueryResultRow } from 'pg'
 import type {
   Activity, ActivityInput, Allocation, Assignment, Audit, Branding, Command, Cycle, Expense, Farm, Notification,
-  Person, Plot, Principal, Report, ReportDocument, Role, Snapshot, Task,
+  Observation, ObservationInput, Person, Plot, Principal, Report, ReportDocument, Role, ScheduleRevision, Snapshot, Task,
 } from './contracts'
 import { StoreError, transaction } from './db'
+import { stagesForCrop } from './crop-stages'
 
 export { StoreError } from './db'
 
@@ -14,7 +15,7 @@ const personColumns = 'id,name,email,role,active'
 const farmColumns = 'f.id,f.name,f.location,f.description'
 const plotColumns = 'p.id,p.farm_id AS "farmId",p.code,p.name,p.area_ha::float8 AS "areaHa",p.description'
 const allocationColumns = `a.id,a.customer_id AS "customerId",a.plot_id AS "plotId",a.kind,a.start_date::text AS "startDate",a.end_date::text AS "endDate"`
-const cycleColumns = `c.id,c.plot_id AS "plotId",c.crop,c.variety,c.start_date::text AS "startDate",c.target_date::text AS "targetDate",c.stage,c.progress,c.status`
+const cycleColumns = `c.id,c.plot_id AS "plotId",c.crop,c.variety,c.start_date::text AS "startDate",c.planting_date::text AS "plantingDate",c.target_date::text AS "targetDate",c.completed_date::text AS "completedDate",c.status`
 const reportColumns = `r.id,r.customer_id AS "customerId",r.plot_id AS "plotId",r.title,to_char(r.generated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "generatedAt"`
 const notificationColumns = `n.id,n.title,n.detail,to_char(n.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",n.read_at IS NOT NULL AS read`
 const activityJoin = `JOIN cycles c ON (c.org_id,c.id)=(v.org_id,v.cycle_id)
@@ -23,6 +24,16 @@ const activityJoin = `JOIN cycles c ON (c.org_id,c.id)=(v.org_id,v.cycle_id)
 const activityColumns = (isCustomer: boolean) => `v.id,v.cycle_id AS "cycleId",c.plot_id AS "plotId",v.kind,v.activity_date::text AS date,
   v.title,v.notes,v.customer_visible AS "customerVisible",v.harvest_kg::float8 AS "harvestKg",ph.id AS "photoId",
   ${isCustomer ? "'Field team'" : 'u.name'} AS "actorName"`
+
+const observationJoin = `JOIN cycles c ON (c.org_id,c.id)=(o.org_id,o.cycle_id)
+  JOIN users u ON (u.org_id,u.id)=(o.org_id,o.actor_id)
+  LEFT JOIN photos ph ON (ph.org_id,ph.observation_id)=(o.org_id,o.id)`
+const observationColumns = (isCustomer: boolean) => `o.id,o.cycle_id AS "cycleId",c.plot_id AS "plotId",o.kind,
+  o.observed_on::text AS "observedOn",o.stage_key AS "stageKey",o.stage_label AS "stageLabel",o.assessment,o.notes,
+  o.customer_visible AS "customerVisible",ph.id AS "photoId",
+  to_char(o.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",
+  ${isCustomer ? "'Field team'" : 'u.name'} AS "actorName"`
+const farmDate = `(CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Lagos')::date`
 
 const activeGrant = `a.start_date<=CURRENT_DATE AND (a.end_date IS NULL OR a.end_date>CURRENT_DATE)`
 const cycleTerm = `a.id=c.allocation_id AND a.kind<>'OWN' AND c.start_date>=a.start_date AND (a.end_date IS NULL OR c.start_date<a.end_date)`
@@ -49,6 +60,11 @@ function cycleVisibility(p: Principal) {
 function activityVisibility(p: Principal) {
   return p.role === 'customer' 
     ? `${cycleVisibility(p)} AND v.customer_visible AND v.activity_date BETWEEN c.start_date AND CURRENT_DATE`
+    : cycleVisibility(p)
+}
+function observationVisibility(p: Principal) {
+  return p.role === 'customer'
+    ? `${cycleVisibility(p)} AND o.customer_visible AND o.observed_on BETWEEN c.start_date AND ${farmDate}`
     : cycleVisibility(p)
 }
 function actorParams(p: Principal) { return p.role === 'admin' ? [p.orgId] : [p.orgId,p.id] }
@@ -95,6 +111,13 @@ export async function getSnapshot(p: Principal, branding: Branding): Promise<Sna
     const activities = await many<Activity>(db,`SELECT ${activityColumns(p.role === 'customer')} FROM activities v ${activityJoin}
       WHERE v.org_id=$1 AND ${activityVisibility(p)}
       ORDER BY v.activity_date DESC,v.created_at DESC,v.id`,args)
+    const observations = await selectObservations(db,p)
+    const revisions = p.role === 'customer' ? [] : await many<ScheduleRevision>(db,`SELECT r.id,r.cycle_id AS "cycleId",
+      c.plot_id AS "plotId",r.previous_date::text AS "previousDate",r.new_date::text AS "newDate",r.reason,u.name AS "actorName",
+      to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt"
+      FROM cycle_estimate_revisions r JOIN cycles c ON (c.org_id,c.id)=(r.org_id,r.cycle_id)
+      JOIN users u ON (u.org_id,u.id)=(r.org_id,r.actor_id)
+      WHERE r.org_id=$1 AND ${cycleVisibility(p)} ORDER BY r.created_at DESC,r.id`,args)
     const expenses = p.role === 'customer' ? [] : await many<Expense>(db,`SELECT e.id,e.cycle_id AS "cycleId",c.plot_id AS "plotId",
       e.expense_date::text AS date,e.label,e.category,e.amount_ngn::float8 AS "amountNgn"
       FROM expenses e JOIN cycles c ON (c.org_id,c.id)=(e.org_id,e.cycle_id)
@@ -109,7 +132,7 @@ export async function getSnapshot(p: Principal, branding: Branding): Promise<Sna
       to_char(x.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt"
       FROM audit x JOIN users u ON (u.org_id,u.id)=(x.org_id,x.actor_id) WHERE x.org_id=$1
       ORDER BY x.created_at DESC,x.id LIMIT 200`,args)
-    return {branding,me,users,farms,plots,allocations,assignments,cycles,activities,expenses,tasks,reports,notifications,audit}
+    return {branding,me,users,farms,plots,allocations,assignments,cycles,observations,revisions,activities,expenses,tasks,reports,notifications,audit}
   },true)
 }
 
@@ -152,6 +175,13 @@ async function activePerson(db: PoolClient,p: Principal,id: string,kind: Role): 
 function validateNotBefore(date: string,start: string,message: string) {
   if (date < start) invalid(message)
 }
+async function validateNotFuture(db: PoolClient,date: string,message: string) {
+  const result = await one<{future:boolean}>(db,`SELECT $1::date > ${farmDate} AS future`,[date])
+  if (result?.future) invalid(message)
+}
+function validateExpectedDuration(target: string | null,planting: string | null) {
+  if (target && planting && target <= planting) invalid('Estimated harvest must be after actual planting.')
+}
 async function insertNotice(db: PoolClient,p: Principal,allocation: Pick<Allocation,'customerId'|'id'>,title: string,detail: string) {
   await db.query(`INSERT INTO notifications(org_id,customer_id,allocation_id,title,detail)
     VALUES($1,$2,$3,$4,$5)`,[p.orgId,allocation.customerId,allocation.id,title,detail])
@@ -185,14 +215,62 @@ export async function addActivity(p: Principal,input: ActivityInput,photo?: Phot
   })
 }
 
+async function selectObservations(db: PoolClient,p: Principal,plotId?: string): Promise<Observation[]> {
+  const args = actorParams(p)
+  const filter = plotId ? `AND c.plot_id=$${args.push(plotId)}` : ''
+  return many<Observation>(db,`SELECT ${observationColumns(p.role === 'customer')} FROM cycle_observations o ${observationJoin}
+    WHERE o.org_id=$1 AND ${observationVisibility(p)} ${filter}
+    ORDER BY o.observed_on DESC,o.created_at DESC,o.id`,args)
+}
+
+export async function addObservation(p: Principal,input: ObservationInput,photo?: Photo): Promise<MutationResult> {
+  role(p,'admin','manager')
+  return transaction(async (db) => {
+    await principal(db,p,'share')
+    const c = await fieldCycle(db,p,input.cycleId,true)
+    validateNotBefore(input.observedOn,c.startDate,'An observation cannot predate the cycle record.')
+    await validateNotFuture(db,input.observedOn,'An observation date cannot be in the future.')
+    if (c.completedDate && input.observedOn > c.completedDate) invalid('An observation cannot be after actual completion.')
+    const stage = input.kind === 'stage' ? stagesForCrop(c.crop).find(s => s.key === input.stageKey) : undefined
+    if (input.kind === 'stage' && !stage) return invalid('Choose a development stage that applies to this crop.')
+    const id = await rowId(db,`INSERT INTO cycle_observations(org_id,cycle_id,kind,observed_on,stage_key,stage_label,assessment,notes,customer_visible,actor_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10) RETURNING id`,[
+      p.orgId,c.id,input.kind,input.observedOn,stage?.key ?? null,stage?.label ?? null,
+      input.kind === 'assessment' ? JSON.stringify(input.assessment) : null,input.notes,input.customerVisible,p.id,
+    ])
+    if (photo) {
+      await db.query('INSERT INTO photos(org_id,observation_id,bytes,width,height) VALUES($1,$2,$3,$4,$5)',
+        [p.orgId,id,photo.bytes,photo.width,photo.height])
+    }
+    if (input.customerVisible) {
+      const grants = await many<Allocation>(db,`SELECT ${allocationColumns} FROM allocations a
+        JOIN cycles c ON c.org_id=a.org_id AND c.plot_id=a.plot_id AND c.id=$3
+        JOIN users u ON (u.org_id,u.id)=(a.org_id,a.customer_id)
+        WHERE a.org_id=$1 AND a.plot_id=$2 AND u.active AND ${activeGrant} AND ${cycleTerm}`,[p.orgId,c.plotId,c.id])
+      for (const grant of grants) await insertNotice(db,p,grant,stage ? 'New stage observation' : 'New field assessment',
+        `${c.crop}: ${stage?.label ?? 'Field conditions assessed'}`.slice(0,400))
+    }
+    await writeAudit(db,p,input.kind === 'stage' ? 'observation.stage' : 'observation.assessment',
+      `Recorded ${stage?.label ?? 'field conditions'} on ${c.crop} for ${input.observedOn}${photo ? ' with a photo' : ''}.`)
+    return {id}
+  })
+}
+
 export async function getPhoto(p: Principal,id: string): Promise<Photo> {
   return transaction(async (db) => {
     await principal(db,p)
-    const admin = p.role === 'admin'
-    const photo = await one<Photo>(db,`SELECT ph.bytes,ph.width,ph.height FROM photos ph 
-      JOIN activities v ON (v.org_id,v.id)=(ph.org_id,ph.activity_id)
-      JOIN cycles c ON (c.org_id,c.id)=(v.org_id,v.cycle_id)
-      WHERE ph.org_id=$1 AND ph.id=${admin ? '$2' : '$3'} AND ${activityVisibility(p)}`,[...actorParams(p),id])
+    const key = p.role === 'admin' ? '$2' : '$3'
+    const photo = await one<Photo>(db,`
+      SELECT ph.bytes,ph.width,ph.height FROM photos ph
+        JOIN activities v ON (v.org_id,v.id)=(ph.org_id,ph.activity_id)
+        JOIN cycles c ON (c.org_id,c.id)=(v.org_id,v.cycle_id)
+        WHERE ph.org_id=$1 AND ph.id=${key} AND ${activityVisibility(p)}
+      UNION ALL
+      SELECT ph.bytes,ph.width,ph.height FROM photos ph
+        JOIN cycle_observations o ON (o.org_id,o.id)=(ph.org_id,ph.observation_id)
+        JOIN cycles c ON (c.org_id,c.id)=(o.org_id,o.cycle_id)
+        WHERE ph.org_id=$1 AND ph.id=${key} AND ${observationVisibility(p)}
+      `,[...actorParams(p),id])
     return photo ?? missing()
   },true)
 }
@@ -211,11 +289,12 @@ async function makeReport(db: PoolClient,p: Principal,cmd: Extract<Command,{acti
   const activities = await many<Activity>(db,`SELECT ${activityColumns(true)} FROM activities v ${activityJoin}
     WHERE v.org_id=$1 AND c.plot_id=$3
     AND ${activityVisibility(customerScope)} ORDER BY v.activity_date DESC,v.created_at DESC`,dataArgs)
+  const observations = await selectObservations(db,customerScope,plot.id)
   const initial = await one<Report>(db,`INSERT INTO reports AS r(org_id,customer_id,plot_id,title,payload,allocation_id)
     VALUES($1,$2,$3,$4,'{}'::jsonb,$5) RETURNING ${reportColumns}`,[p.orgId,customer.id,plot.id,cmd.title,a.id])
   const report = initial ?? missing()
   const content: ReportDocument = {
-    report,customerName:customer.name,farmName:farm.name,plotCode:plot.code,plotName:plot.name,areaHa:plot.areaHa,kind:a.kind,cycles,activities,
+    report,customerName:customer.name,farmName:farm.name,plotCode:plot.code,plotName:plot.name,areaHa:plot.areaHa,kind:a.kind,cycles,activities,observations,
   }
   await db.query('UPDATE reports SET payload=$3::jsonb WHERE org_id=$1 AND id=$2',[p.orgId,report.id,JSON.stringify(content)])
   await insertNotice(db,p,a,'Farm report ready',cmd.title)
@@ -230,7 +309,15 @@ export async function getReport(p: Principal,id: string): Promise<ReportDocument
       ? await one<{payload:ReportDocument}>(db,'SELECT payload FROM reports WHERE org_id=$1 AND id=$2',[p.orgId,id])
       : await one<{payload:ReportDocument}>(db,`SELECT r.payload FROM reports r WHERE r.org_id=$1 AND r.id=$2
           AND r.customer_id=$3 AND ${reportGrant}`,[p.orgId,id,p.id])
-    return row?.payload ?? missing()
+    if (!row) return missing()
+    const data = row.payload
+    // Older report snapshots remain unchanged in SQL. Project only the modern fields for rendering.
+    const cycles = data.cycles.map(c => ({
+      id:c.id,plotId:c.plotId,crop:c.crop,variety:c.variety,startDate:c.startDate,
+      plantingDate:c.plantingDate ?? null,targetDate:c.targetDate ?? null,completedDate:c.completedDate ?? null,
+      status:c.status,
+    }))
+    return {...data,cycles,observations:data.observations ?? []}
   },true)
 }
 
@@ -314,20 +401,58 @@ export async function runCommand(p: Principal,cmd: Command,passwordHash?: string
       }
       case 'cycle.create': {
         const plot = await scopedPlot(db,p,cmd.plotId,true)
-        if (cmd.targetDate) validateNotBefore(cmd.targetDate,cmd.startDate,'The target date must be on or after the start date.')
-        id = await rowId(db,`INSERT INTO cycles(org_id,plot_id,crop,variety,start_date,target_date,stage,status,allocation_id)
-          VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $5::date>CURRENT_DATE THEN 'planned' ELSE 'active' END,
+        if (cmd.targetDate) validateNotBefore(cmd.targetDate,cmd.startDate,'Estimated harvest cannot be before the cycle record starts.')
+        if (cmd.plantingDate) {
+          validateNotBefore(cmd.plantingDate,cmd.startDate,'Actual planting cannot be before the cycle record starts.')
+          await validateNotFuture(db,cmd.plantingDate,'Actual planting cannot be in the future. Leave it blank until planting occurs.')
+        }
+        validateExpectedDuration(cmd.targetDate ?? null,cmd.plantingDate ?? null)
+        id = await rowId(db,`INSERT INTO cycles(org_id,plot_id,crop,variety,start_date,planting_date,target_date,status,allocation_id)
+          VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $6::date IS NULL THEN 'planned' ELSE 'active' END,
             (SELECT a.id FROM allocations a WHERE a.org_id=$1 AND a.plot_id=$2 AND a.kind<>'OWN'
               AND a.start_date<=$5::date AND (a.end_date IS NULL OR a.end_date>$5::date))) RETURNING id`,
-          [p.orgId,plot.id,cmd.crop,cmd.variety,cmd.startDate,cmd.targetDate ?? null,cmd.stage])
+          [p.orgId,plot.id,cmd.crop,cmd.variety,cmd.startDate,cmd.plantingDate ?? null,cmd.targetDate ?? null])
         detail = `Started tracking ${cmd.crop} on plot ${plot.code}.`
         break
       }
-      case 'cycle.update': {
+      case 'cycle.planting': {
         const c = await fieldCycle(db,p,cmd.cycleId,true)
-        id = await rowId(db,`UPDATE cycles SET stage=$3,progress=$4,status=$5 WHERE org_id=$1 AND id=$2 RETURNING id`,
-          [p.orgId,c.id,cmd.stage,cmd.progress,cmd.status])
-        detail = `Updated ${c.crop} to ${cmd.stage} (${cmd.progress}%, ${cmd.status}).`
+        if (c.completedDate) return conflict('A completed timeline cannot be changed.')
+        validateNotBefore(cmd.plantingDate,c.startDate,'Actual planting cannot be before the cycle record starts.')
+        await validateNotFuture(db,cmd.plantingDate,'Actual planting cannot be in the future.')
+        validateExpectedDuration(c.targetDate,cmd.plantingDate)
+        if (c.plantingDate === cmd.plantingDate) return {id:c.id}
+        id = await rowId(db,`UPDATE cycles SET planting_date=$3,status=CASE WHEN status='planned' THEN 'active' ELSE status END
+          WHERE org_id=$1 AND id=$2 RETURNING id`,[p.orgId,c.id,cmd.plantingDate])
+        detail = `Recorded actual planting for ${c.crop}: ${c.plantingDate ?? 'not recorded'} → ${cmd.plantingDate}.`
+        break
+      }
+      case 'cycle.estimate': {
+        const c = await fieldCycle(db,p,cmd.cycleId,true)
+        if (c.completedDate) return conflict('Estimated harvest cannot change after actual completion.')
+        const reason = cmd.reason.trim()
+        if (!reason || reason.length > 500) return invalid('Enter the reason for changing the harvest estimate.')
+        if (c.targetDate === cmd.targetDate) return invalid('Choose a different estimated harvest date.')
+        validateNotBefore(cmd.targetDate,c.startDate,'Estimated harvest cannot be before the cycle record starts.')
+        validateExpectedDuration(cmd.targetDate,c.plantingDate)
+        id = await rowId(db,'UPDATE cycles SET target_date=$3 WHERE org_id=$1 AND id=$2 RETURNING id',[p.orgId,c.id,cmd.targetDate])
+        await db.query(`INSERT INTO cycle_estimate_revisions(org_id,cycle_id,previous_date,new_date,reason,actor_id)
+          VALUES($1,$2,$3,$4,$5,$6)`,[p.orgId,c.id,c.targetDate,cmd.targetDate,reason,p.id])
+        detail = `Revised ${c.crop} estimated harvest: ${c.targetDate ?? 'not recorded'} → ${cmd.targetDate}.`
+        break
+      }
+      case 'cycle.complete': {
+        const c = await fieldCycle(db,p,cmd.cycleId,true)
+        if (c.completedDate) return conflict('This cycle already has an actual completion date.')
+        if (!c.plantingDate) return invalid('Record the actual planting date before completing this cycle.')
+        validateNotBefore(cmd.completedDate,c.plantingDate,'Actual completion cannot be before actual planting.')
+        await validateNotFuture(db,cmd.completedDate,'Actual completion cannot be in the future.')
+        const laterObservation = await one(db,`SELECT 1 FROM cycle_observations
+          WHERE org_id=$1 AND cycle_id=$2 AND observed_on>$3 LIMIT 1`,[p.orgId,c.id,cmd.completedDate])
+        if (laterObservation) return invalid('Actual completion cannot predate a recorded crop observation.')
+        id = await rowId(db,`UPDATE cycles SET status='completed',completed_date=$3 WHERE org_id=$1 AND id=$2 RETURNING id`,
+          [p.orgId,c.id,cmd.completedDate])
+        detail = `Recorded ${c.crop} cycle completion on ${cmd.completedDate}.`
         break
       }
       case 'expense.add': {

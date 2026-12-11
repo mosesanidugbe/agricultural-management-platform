@@ -2,6 +2,8 @@
 
 An unofficial, local-first demonstration of a farm operations workspace. Three roles share one PostgreSQL database, with access enforced on the server. All accounts, names, plots, crop records, dates, expenses and harvest values are fictional. The two licensed photographs are illustrative and do not depict the sample estate.
 
+Already running the original prototype? See the [upgrade and timeline guide](docs/production-timelines.md).
+
 ## Run locally
 
 Requirements: Node.js 22.12+, npm, and PostgreSQL 14+ with the standard `btree_gist` extension available. Use a **new, disposable database**; do not use a production database. The migration account must be able to create tables and enable that extension in this database. PostgreSQL includes it on typical installations (Linux packages may call it `postgresql-contrib`).
@@ -48,12 +50,12 @@ Set `FARM_BRAND_NAME`, `FARM_BRAND_INITIALS`, `FARM_BRAND_DESCRIPTOR`, and `FARM
 
 ## What works
 
-- **Customer portal:** role-specific overview, plot and arrangement details, recorded crop stages and progress, filterable visit history and private photography, harvest totals, dated PDF snapshots, in-app notifications and editable display name.
-- **Field manager portal:** assigned plots, crop cycles and lifecycle updates, mobile-first activity logging, JPEG/PNG/WebP uploads, planting/irrigation/fertilization/harvest logs, internal-by-default incident reports, task list and input/expense records.
-- **Administrator:** dashboard charts from real recorded quantities and counts; customers, manager accounts and account suspension; farms, plots, time-bound allocations and plot assignments; crop and activity monitoring, operational expense and harvest views; customer reporting and auditable mutations.
+- **Customer portal:** role-specific overview, plot and arrangement details, calculated production timelines, shared observed stages and qualitative conditions, filterable field history and private photography, harvest totals, dated PDF snapshots, in-app notifications and editable display name.
+- **Field manager portal:** assigned plots, mobile cycle and field activity forms, actual planting/completion dates, reasoned harvest-estimate revisions, crop-specific stage history, qualitative assessments, secure JPEG/PNG/WebP uploads, incident logging, tasks, and input/expense records.
+- **Administrator:** dashboard charts from real recorded quantities and counts, customer and field accounts, land and allocations, field monitoring with overdue timelines, stage and field-condition history, estimate revision trail, expenses and harvest, report snapshots and audited changes.
 - **Controls:** fixed role templates with account suspension/restoration, hashed passwords and opaque sessions, server enforcement on reads and writes, same-origin mutations, bounded image decoding and re-encoding, and scope checks on direct photo and report URLs. The database rejects overlapping allocation terms and cross-organization relationships.
 
-Roles are fixed rather than free-form. A demo allocation neither transfers land title nor promises production, revenue, or returns. Crop progress is entered by the field team; no predictive or external data is used. No processing of payments, GPS maps, satellite imagery, IoT, SMS, email notifications, or third-party APIs is included.
+Roles are fixed rather than free-form. A demo allocation neither transfers land title nor promises production, revenue, or returns. Managers record actual observations; percentages measure elapsed time against a harvest estimate. No biological stage is inferred from the calendar, and no predictive or external data is used. No processing of payments, GPS maps, satellite imagery, IoT, SMS, email notifications, or third-party APIs is included.
 
 ## Test
 
@@ -66,4 +68,4 @@ npm run build
 
 For browser tests, install Chromium once with `npx playwright install chromium` (or point `PLAYWRIGHT_CHROMIUM_EXECUTABLE` at a compatible local binary). Start the application against a **fresh migrated and seeded disposable database**, then run `npm run test:e2e` in a second shell. If testing a custom port, pass the same `APP_ORIGIN` to that shell. Browser tests create and modify fictional records. Re-seed into a fresh database before another full run. Set `CAPTURE_SCREENSHOTS=1` to write screenshots to ignored `artifacts/screens/`. Browser viewports emulate phones; they are not a substitute for field-device testing.
 
-See [commercial options and production readiness](docs/rollout.md).
+The database upgrade test runs when `FARM_UPGRADE_TEST_DATABASE_URL` points to a disposable PostgreSQL database; otherwise it is skipped. See [verification details](docs/test-results.md) and [commercial options and production readiness](docs/rollout.md).
