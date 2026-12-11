@@ -1,0 +1,209 @@
+import { expect,test,type BrowserContext,type Page } from '@playwright/test'
+import { mkdir } from 'node:fs/promises'
+import { PDFDocument } from 'pdf-lib'
+import type { ActivityInput,Command,Snapshot } from '../lib/contracts'
+import { DEMO_PASSWORD } from '../lib/config'
+
+const origin=process.env.APP_ORIGIN||'http://127.0.0.1:3000'
+const headers={Origin:origin,'X-Farm-Request':'1'}
+const today=()=>new Date().toISOString().slice(0,10)
+const testPass='Fictional-Test-2026!'
+const label=(p:Page,text:string)=>p.getByLabel(text,{exact:true})
+const b=(p:Page,name:string)=>p.getByRole('button',{name,exact:true})
+async function nav(page:Page,name:string){
+  const menu=page.locator('[aria-controls="workspace-menu"]')
+  if(await menu.isVisible()&&await menu.getAttribute('aria-expanded')==='false')await menu.click()
+  await page.getByRole('navigation',{name:'Portal navigation'}).getByRole('button',{name,exact:true}).click()
+}
+async function uiLogin(page:Page,email:string,password=DEMO_PASSWORD){
+  await page.goto('/')
+  await label(page,'Email address').fill(email)
+  await label(page,'Password').fill(password)
+  await b(page,'Sign in').click()
+  await expect(b(page,'Sign out')).toBeVisible()
+}
+async function state(c:BrowserContext):Promise<Snapshot>{
+  const r=await c.request.get('/api/state')
+  expect(r.ok(),await r.text()).toBeTruthy()
+  return r.json()
+}
+async function apiLogin(c:BrowserContext,email:string,password=DEMO_PASSWORD){
+  const r=await c.request.post('/api/auth/login',{headers,data:{email,password}})
+  expect(r.ok(),await r.text()).toBe(true)
+}
+async function command(c:BrowserContext,data:Command){return c.request.post('/api/commands',{headers,data})}
+
+test('administrator allocates land, manager logs an authenticated photo, customer sees it, admin generates a real PDF',async({browser})=>{
+  const admin=await browser.newContext(), field=await browser.newContext({viewport:{width:390,height:844}}), customer=await browser.newContext()
+  const a=await admin.newPage(), f=await field.newPage(), c=await customer.newPage()
+  const suffix=Date.now().toString(36)
+  const email='new-farmer-'+suffix+'@demo.example',customerName='Ada Field '+suffix, crop='Test tomato '+suffix
+  const update='Field progress '+suffix, title='Plot report '+suffix
+  await uiLogin(a,'admin@demo.example')
+  await nav(a,'Customers')
+  await b(a,'New customer').click()
+  await label(a,'Full name').fill(customerName)
+  await label(a,'Email address').fill(email)
+  await label(a,'Temporary password').fill(testPass)
+  await b(a,'Create customer').click()
+  await expect(a.getByText(customerName,{exact:true})).toBeVisible()
+  const plot=(await state(admin)).plots.find(p=>p.code==='NR-04')!
+  const owner=(await state(admin)).users.find(u=>u.email===email)!
+  await nav(a,'Land & plots')
+  await b(a,'Allocate plot').click()
+  await label(a,'Customer').selectOption(owner.id)
+  await label(a,'Plot').selectOption(plot.id)
+  await label(a,'Arrangement').selectOption('OWN_GROW')
+  await label(a,'Start date').fill(today())
+  await b(a,'Save allocation').click()
+  await expect.poll(async()=>(await state(admin)).allocations.some(g=>g.customerId===owner.id&&g.plotId===plot.id)).toBe(true)
+
+  await uiLogin(f,'manager@demo.example')
+  await b(f,'Start a cycle').click()
+  await label(f,'Assigned plot').selectOption(plot.id)
+  await label(f,'Crop').fill(crop)
+  await label(f,'Variety').fill('Roma trial')
+  await label(f,'Start date').fill(today())
+  await b(f,'Create cycle').click()
+  await expect.poll(async()=>(await state(field)).cycles.some(c=>c.crop===crop)).toBeTruthy()
+  const cycle=(await state(field)).cycles.find(x=>x.crop===crop)!
+  await nav(f,'Activity log')
+  await b(f,'Log activity').click()
+  await label(f,'Crop cycle').selectOption(cycle.id)
+  await label(f,'Activity type').selectOption('observation')
+  await label(f,'Activity date').fill(today())
+  await label(f,'Activity title').fill(update)
+  await label(f,'Field notes').fill('Fictional field walk. New growth visible across the east beds.')
+  await label(f,'Progress photo').setInputFiles('assets/seed-growth.jpg')
+  await b(f,'Save activity').click()
+  await expect.poll(async()=>(await state(field)).activities.find(x=>x.title===update)?.photoId).toBeTruthy()
+  await f.reload()
+  await expect(b(f,'Sign out')).toBeVisible()
+  const entry=(await state(field)).activities.find(x=>x.title===update)!
+  expect(entry.customerVisible).toBe(true)
+
+  await uiLogin(c,email,testPass)
+  await nav(c,'Farm updates')
+  await expect(c.getByRole('heading',{name:update,exact:true})).toBeVisible()
+  const picture=c.getByRole('img',{name:'Progress photo: '+update})
+  await expect(picture).toBeVisible()
+  await expect.poll(()=>picture.evaluate((img:HTMLImageElement)=>img.naturalWidth)).toBeGreaterThan(300)
+  expect((await state(customer)).plots.map(p=>p.code)).toEqual(['NR-04'])
+  expect((await state(customer)).expenses).toHaveLength(0)
+  await nav(a,'Operations')
+  await b(a,'Refresh operations').click()
+  await expect(a.getByText(update,{exact:true})).toBeVisible()
+  await nav(a,'Reports')
+  await b(a,'New report').click()
+  await label(a,'Customer').selectOption(owner.id)
+  await label(a,'Plot').selectOption(plot.id)
+  await label(a,'Report title').fill(title)
+  await b(a,'Generate report').click()
+  await expect(a.getByRole('link',{name:'Download PDF: '+title})).toBeVisible()
+  await c.reload()
+  await expect(b(c,'Sign out')).toBeVisible()
+  await nav(c,'Reports')
+  const link=c.getByRole('link',{name:'Download PDF: '+title})
+  const href=(await link.getAttribute('href'))!
+  const result=await customer.request.get(href)
+  expect(result.headers()['content-type']).toContain('application/pdf')
+  const pdf=await PDFDocument.load(await result.body())
+  expect(pdf.getTitle()).toBe(title)
+  expect(pdf.getPageCount()).toBeGreaterThan(0)
+  const [download]=await Promise.all([c.waitForEvent('download'),link.click()])
+  expect(download.suggestedFilename()).toMatch(/^farm-report-.+\.pdf$/)
+  await nav(c,'Notifications')
+  await expect(c.getByText('Farm report ready',{exact:true})).toBeVisible()
+
+  const stranger=await browser.newContext()
+  await apiLogin(stranger,'other-customer@demo.example')
+  expect((await stranger.request.get(href)).status()).toBe(404)
+  expect((await stranger.request.get('/api/photos/'+entry.photoId)).status()).toBe(404)
+  await Promise.all([admin.close(),field.close(),customer.close(),stranger.close()])
+})
+
+test('authentication, role boundaries, photo validation and assignment checks',async({browser})=>{
+  const admin=await browser.newContext(), manager=await browser.newContext(), customer=await browser.newContext(), anon=await browser.newContext()
+  expect((await anon.request.get('/api/state')).status()).toBe(401)
+  expect((await anon.request.post('/api/auth/login',{headers,data:{email:'manager@demo.example',password:'invalid-sample'}})).status()).toBe(401)
+  const sessionRes=await admin.request.post('/api/auth/login',{headers,data:{email:'admin@demo.example',password:DEMO_PASSWORD}})
+  expect(sessionRes.status()).toBe(200)
+  expect(sessionRes.headers()['set-cookie']).toMatch(/HttpOnly.*SameSite=strict/i)
+  await apiLogin(manager,'manager@demo.example')
+  await apiLogin(customer,'customer@demo.example')
+  const all=await state(admin), desk=await state(manager), mine=await state(customer)
+  const foreign=all.plots.find(p=>p.code==='CV-01')!
+  const internal=all.activities.find(x=>x.kind==='incident')!
+  const own=all.plots.find(p=>p.code==='NR-03')!
+  const validCycle=desk.cycles[0]
+  expect(desk.plots.some(x=>x.id===foreign.id)).toBe(false)
+  expect(mine.activities.some(x=>x.id===internal.id)).toBe(false)
+  expect(mine.cycles.some(x=>x.plotId===own.id)).toBe(false)
+  expect(mine.audit).toHaveLength(0)
+  expect(mine.users.map(u=>u.id)).toEqual([mine.me.id])
+  expect((await command(customer,{action:'farm.create',name:'Forbidden',location:'Demo',description:''})).status()).toBe(403)
+  expect((await command(manager,{action:'cycle.create',crop:'Cassava',variety:'',plotId:foreign.id,startDate:today(),stage:'Planting'})).status()).toBe(404)
+  expect((await admin.request.post('/api/commands',{headers:{...headers,Origin:'https://example.invalid'},data:{action:'profile.update',name:'Wrong origin'}})).status()).toBe(403)
+  const Activity:ActivityInput={cycleId:validCycle.id,kind:'observation',date:today(),title:'Invalid image attempt',notes:'Demonstration test',customerVisible:true}
+  const invalid=await manager.request.post('/api/activity',{headers,multipart:{activity:JSON.stringify(Activity),photo:{name:'not-an-image.jpg',mimeType:'image/jpeg',buffer:Buffer.from('This synthetic file is not JPEG.')}}})
+  expect(invalid.status()).toBe(422)
+  expect((await state(manager)).activities.some(x=>x.title===Activity.title)).toBe(false)
+  const photo = mine.activities.find(x=>x.photoId)!
+  expect((await anon.request.get('/api/photos/'+photo.photoId)).status()).toBe(401)
+  const share = await customer.request.get('/api/photos/'+photo.photoId)
+  expect(share.headers()['cache-control']).toContain('no-store')
+  expect(share.headers()['content-type']).toBe('image/jpeg')
+  await manager.request.post('/api/auth/logout',{headers})
+  expect((await manager.request.get('/api/state')).status()).toBe(401)
+  await Promise.all([admin.close(),manager.close(),customer.close(),anon.close()])
+})
+
+test('each role fits desktop and phone layouts and renders its dedicated home',async({browser})=>{
+  const save=process.env.CAPTURE_SCREENSHOTS==='1'
+  if(save)await mkdir('artifacts/screens',{recursive:true})
+  for(const role of ['admin','manager','customer'] as const){
+    const context=await browser.newContext()
+    await apiLogin(context,role+'@demo.example')
+    const page=await context.newPage(), errors:string[]=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    for(const [name,width,height] of [['desktop',1440,1110],['mobile',390,844],['narrow',320,740]] as const){
+      await page.setViewportSize({width,height});await page.goto('/')
+      await expect(page.getByRole('heading',{level:1}).first()).toBeVisible()
+      await expect(b(page,'Sign out')).toBeVisible()
+      await page.evaluate(()=>document.fonts.ready)
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),role+' at '+width).toBe(true)
+      if(save&&name!=='narrow')await page.screenshot({path:'artifacts/screens/'+role+'-'+name+'.png',fullPage:name==='desktop',animations:'disabled'})
+    }
+    expect(errors).toEqual([])
+    await context.close()
+  }
+})
+
+test('overlapping allocations conflict and a reassigned plot never carries a previous customer’s records',async({browser})=>{
+  const admin=await browser.newContext(), first=await browser.newContext(), next=await browser.newContext()
+  await apiLogin(admin,'admin@demo.example')
+  await apiLogin(first,'customer@demo.example')
+  await apiLogin(next,'other-customer@demo.example')
+  const a=await state(admin), m=await state(first), n=await state(next)
+  const plot=a.plots.find(p=>p.code==='NR-01')!
+  const old=m.allocations.find(g=>g.plotId===plot.id)!
+  const oldReport=m.reports.find(r=>r.plotId===plot.id)!
+  const oldPhoto=m.activities.find(v=>v.plotId===plot.id&&v.photoId)!
+  const conflicts=await command(admin,{action:'allocation.create',plotId:plot.id,customerId:n.me.id,kind:'GROW',startDate:today()})
+  expect(conflicts.status()).toBe(409)
+  expect((await command(admin,{action:'allocation.end',allocationId:old.id,endDate:today()})).ok()).toBe(true)
+  expect((await command(admin,{action:'allocation.create',plotId:plot.id,customerId:n.me.id,kind:'GROW',startDate:today()})).ok()).toBe(true)
+  const fresh=await state(next)
+  expect(fresh.plots.some(p=>p.id===plot.id)).toBe(true)
+  expect(fresh.cycles.some(c=>c.plotId===plot.id)).toBe(false)
+  expect(fresh.activities.some(v=>v.plotId===plot.id)).toBe(false)
+  for(const user of [first,next]){
+    expect((await user.request.get('/api/reports/'+oldReport.id)).status()).toBe(404)
+    expect((await user.request.get('/api/photos/'+oldPhoto.photoId)).status()).toBe(404)
+  }
+  expect((await command(admin,{action:'user.active',userId:n.me.id,active:false})).ok()).toBe(true)
+  expect((await next.request.get('/api/state')).status()).toBe(401)
+  expect((await command(admin,{action:'user.active',userId:n.me.id,active:true})).ok()).toBe(true)
+  expect((await next.request.get('/api/state')).status()).toBe(401)
+  await Promise.all([admin.close(),first.close(),next.close()])
+})
