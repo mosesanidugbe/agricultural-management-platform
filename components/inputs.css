@@ -1,0 +1,14 @@
+.input-ledger { display: grid; gap: .65rem; }
+.input-ledger h3 { font-size: .9rem; margin: 0; }
+.input-rows { list-style: none; margin: 0; padding: 0; }
+.input-rows li { display: flex; justify-content: space-between; align-items: baseline; gap: .7rem; padding: .65rem 0; border-bottom: 1px solid #e4e9e2; }
+.input-rows li:last-child { border-bottom: 0; }
+.input-rows strong, .input-rows small { display: block; overflow-wrap: anywhere; }
+.input-rows strong, .input-rows b { font-size: .86rem; color: #20352c; }
+.input-rows small { margin-top: .2rem; color: #526b5c; font-size: .76rem; }
+.input-rows b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.input-ledger details { border-top: 1px solid #e4e9e2; padding-top: .4rem; }
+.input-ledger summary { cursor: pointer; padding: .45rem 0; font-weight: 650; color: #20352c; font-size: .86rem; }
+.input-ledger summary span { color: #526b5c; margin-left: .3rem; }
+.input-ledger details p { color: #526b5c; font-size: .86rem; }
+.input-actions { display: flex; flex-wrap: wrap; gap: .45rem; }

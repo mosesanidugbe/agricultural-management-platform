@@ -1,0 +1,1 @@
+export default function Loading(){return <main className="loading-screen" aria-busy="true"><div className="loading-glyph"><i/><i/><i/></div><h1>Opening the estate workspace</h1><p>Loading the latest farm records…</p></main>}
