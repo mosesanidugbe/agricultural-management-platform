@@ -1,5 +1,6 @@
 import { Pool } from 'pg'
 import type { PoolClient } from 'pg'
+import { databaseOptions, hostedPilot, pilotSchema } from './pilot'
 
 export class StoreError extends Error {
   constructor(public readonly status: number, message: string) {
@@ -15,8 +16,7 @@ export function pool(): Pool {
   if (!connectionString) throw new StoreError(503, 'The prototype database is not configured.')
   if (!runtime.farmPrototypePool) {
     runtime.farmPrototypePool = new Pool({
-      connectionString,
-      max: 5,
+      ...databaseOptions(connectionString),
       connectionTimeoutMillis: 5000,
       idleTimeoutMillis: 10000,
       allowExitOnIdle: true,
@@ -33,6 +33,9 @@ export async function transaction<T>(run: (db: PoolClient) => Promise<T>, readOn
   try {
     await db.query(readOnly ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN')
     await db.query("SET LOCAL TIME ZONE 'UTC'; SET LOCAL DateStyle = 'ISO, YMD'; SET LOCAL statement_timeout = '8s'; SET LOCAL lock_timeout = '5s'")
+    // Supavisor transaction pooling cannot preserve connection-level SETs.
+    // Set the private search path on every transaction, not on pool startup.
+    if (hostedPilot()) await db.query('SET LOCAL search_path TO '+pilotSchema+', extensions, pg_temp')
     const result = await run(db)
     await db.query('COMMIT')
     return result

@@ -1,5 +1,6 @@
 'use client'
 
+import { preparePhoto } from '@/lib/prepare-photo'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   ArrowRight, CalendarDays, Camera, Check,
@@ -28,7 +29,6 @@ const kindIcons = { planting: Sprout, irrigation: Droplet, fertilization: Leaf, 
 const shortNumber = new Intl.NumberFormat('en-NG', { maximumFractionDigits: 2 })
 const dateFmt = new Intl.DateTimeFormat('en-NG', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 const longDateFmt = new Intl.DateTimeFormat('en-NG', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Lagos' })
-const maxPhoto = 5 * 1024 * 1024
 
 const today = farmToday
 const assessmentFields = Object.keys(assessmentChoices) as AssessmentField[]
@@ -201,32 +201,40 @@ function NewCycle({ data, portal, plotId, onClose }: { data: Snapshot; portal: P
   </Editor>
 }
 
-type PhotoSelection = { file?: File; url?: string; error?: string }
+type PhotoSelection = { file?: File; url?: string; error?: string; pending?: boolean }
 
 function PhotoPicker({ selection, onChange, label }: { selection: PhotoSelection; onChange: (selection: PhotoSelection) => void; label: string }) {
   const help = useId()
   const input = useRef<HTMLInputElement>(null)
+  const sequence = useRef(0)
+  useEffect(() => () => { sequence.current++ }, [])
   useEffect(() => {
     return () => { if (selection.url) URL.revokeObjectURL(selection.url) }
   }, [selection.url])
   return <div className="fm-photo-area fm-full">
     <label className="fm-photo-select">
       <span className="fm-glyph"><Camera size={20} aria-hidden="true" /></span>
-      <span><strong>{label}</strong><small id={help}>Optional · JPEG, PNG or WebP · up to 5 MB</small></span>
+      <span><strong>{label}</strong><small id={help}>Optional · JPEG, PNG or WebP · large photos resized before upload</small></span>
       <input ref={input} type="file" aria-label={label} aria-describedby={help} accept="image/jpeg,image/png,image/webp"
         onChange={(event) => {
           const file = event.target.files?.[0]
+          const attempt = ++sequence.current
           if (!file) return onChange({})
-          if (file.size > maxPhoto) return onChange({ error: 'Choose an image no larger than 5 MB.' })
-          if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return onChange({ error: 'Choose a JPEG, PNG or WebP image.' })
-          onChange({ file, url: URL.createObjectURL(file) })
+          onChange({ pending: true })
+          void preparePhoto(file).then(prepared => {
+            if (attempt === sequence.current) onChange({ file: prepared, url: URL.createObjectURL(prepared) })
+          }, error => {
+            if (attempt === sequence.current) onChange({ error: error instanceof Error ? error.message : 'This photo could not be prepared.' })
+          })
         }} />
     </label>
     {selection.file && selection.url ? <div className="fm-photo-preview">
       <img src={selection.url} alt="Selected photograph" /><span>{selection.file.name}</span>
     </div> : null}
+    {selection.pending ? <small role="status">Preparing photo…</small> : null}
     {selection.error ? <div className="fm-inline-error" role="alert">{selection.error}</div> : null}
-    {selection.file || selection.error ? <button className="fm-text-link" type="button" onClick={() => {
+    {selection.file || selection.error || selection.pending ? <button className="fm-text-link" type="button" onClick={() => {
+      sequence.current++
       if (input.current) input.current.value = ''
       onChange({})
     }}><X size={15} aria-hidden="true" /> Remove photo</button> : null}
@@ -243,7 +251,7 @@ function ObservationForm({ cycle, kind, portal, onDone, onCancel }: {
   const latestObservationDate = cycle.completedDate ?? today()
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (photo.error) return
+    if (photo.error || photo.pending) return
     const fields = new FormData(event.currentTarget)
     const common = {
       cycleId: cycle.id, observedOn: value(fields, 'observedOn'), notes: value(fields, 'notes'),
@@ -293,7 +301,7 @@ function ObservationForm({ cycle, kind, portal, onDone, onCancel }: {
         </label>
       </div>
       <Feedback error={portal.error} />
-      <FormButtons submit={isStage ? 'Save stage observation' : 'Save field assessment'} busy={portal.busy || Boolean(photo.error)} onCancel={onCancel} />
+      <FormButtons submit={isStage ? 'Save stage observation' : 'Save field assessment'} busy={portal.busy || Boolean(photo.error || photo.pending)} onCancel={onCancel} />
     </form>
   </section>
 }
@@ -444,7 +452,7 @@ function NewActivity({ data, portal, cycleId, onClose }: { data: Snapshot; porta
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (photo.error) return
+    if (photo.error || photo.pending) return
     const fields = new FormData(event.currentTarget)
     const input: ActivityInput = {
       cycleId: value(fields, 'cycleId'), kind, date: value(fields, 'date'), title: value(fields, 'title'),
@@ -477,7 +485,7 @@ function NewActivity({ data, portal, cycleId, onClose }: { data: Snapshot; porta
         </label>
       </div>
       <Feedback error={portal.error} />
-      <FormButtons submit="Save activity" busy={portal.busy || Boolean(photo.error)} onCancel={onClose} />
+      <FormButtons submit="Save activity" busy={portal.busy || Boolean(photo.error || photo.pending)} onCancel={onClose} />
     </form>
   </Editor>
 }

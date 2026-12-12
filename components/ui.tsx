@@ -65,6 +65,7 @@ export async function request<T>(url:string,init?:RequestInit):Promise<T>{
   if(init?.method==='POST'){headers.set('X-Farm-Request','1');if(!(init.body instanceof FormData))headers.set('Content-Type','application/json')}
   const response=await fetch(url,{...init,headers,cache:'no-store'})
   const out=await response.json().catch(()=>({error:'The workspace could not complete this request.'}))
+  if(response.status===413 && init?.body instanceof FormData)throw new Error('The upload is too large. Try a smaller JPEG.')
   if(!response.ok)throw new Error(out.error || 'The workspace could not complete this request.')
   return out as T
 }
