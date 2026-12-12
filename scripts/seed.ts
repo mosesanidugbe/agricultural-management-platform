@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises'
 import { pool,transaction } from '../lib/db'
 import { hashPassword } from '../lib/password'
-import { branding,demoMode,orgSlug,DEMO_ACCOUNTS,DEMO_PASSWORD } from '../lib/config'
+import { branding,demoMode,orgSlug,DEMO_ACCOUNTS,seedPasswords,appOrigin } from '../lib/config'
 import { sanitizePhoto } from '../lib/media'
 import { runCommand } from '../lib/store'
 import { unassessed, type Assessment,type Principal } from '../lib/contracts'
+import { hostedPilot,onVercel } from '../lib/pilot'
 import { stagesForCrop } from '../lib/crop-stages'
 import {farmToday} from '../lib/production-timeline'
 import type { PoolClient } from 'pg'
@@ -19,14 +20,16 @@ async function photo(file:string){
 }
 
 async function seed() {
+  if(onVercel())throw new Error('Never seed in a Vercel build or function.')
   if(!demoMode())throw new Error('Enable DEMO_MODE=1 for a new dedicated demo database before seeding.')
-  const password=await hashPassword(DEMO_PASSWORD)
+  appOrigin()
+  const passwords=await Promise.all(seedPasswords().map(hashPassword))
   const images=await Promise.all([photo('seed-field.jpg'),photo('seed-growth.jpg')])
   const setup=await transaction(async db=>{
     const {rows:[org]}=await db.query<{id:string}>('INSERT INTO orgs(slug,name) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id',[orgSlug(),branding().name])
     if(!org)return null
     const userIds=[]
-    for(const a of DEMO_ACCOUNTS)userIds.push(await uuid(db,'INSERT INTO users(org_id,name,email,role,password_hash) VALUES($1,$2,$3,$4,$5)',[org.id,a.name,a.email,a.role,password]))
+    for(const [index,a] of DEMO_ACCOUNTS.entries())userIds.push(await uuid(db,'INSERT INTO users(org_id,name,email,role,password_hash) VALUES($1,$2,$3,$4,$5)',[org.id,a.name,a.email,a.role,passwords[index]]))
     const [admin,manager,customer,otherManager,otherCustomer]=userIds
     const north=await uuid(db,'INSERT INTO farms(org_id,name,location,description) VALUES($1,$2,$3,$4)',[org.id,'North Ridge Farm','Fictional site · Ogun State','Demonstration site for irrigated vegetables and seasonal field crops.'])
     const valley=await uuid(db,'INSERT INTO farms(org_id,name,location,description) VALUES($1,$2,$3,$4)',[org.id,'Cedar Valley Farm','Fictional site · Oyo State','A second fictional site showing how access can be scoped by plot.'])
@@ -110,10 +113,11 @@ async function seed() {
     }
     await db.query('INSERT INTO notifications(org_id,customer_id,title,detail,allocation_id) VALUES($1,$2,$3,$4,$5)',[org.id,customer,'New field photograph','Flowering was recorded on Tomato Terrace.',grants[0]])
     await db.query('INSERT INTO audit(org_id,actor_id,action,detail) VALUES($1,$2,$3,$4)',[org.id,admin,'demo.seed','Created the fictional estate workspace.'])
-    const principal:Principal={id:admin,orgId:org.id,active:true,...DEMO_ACCOUNTS[0]}
+    const principal:Principal={id:admin,orgId:org.id,active:true,name:DEMO_ACCOUNTS[0].name,email:DEMO_ACCOUNTS[0].email,role:'admin'}
     return {principal,customer,p1}
   })
   if(setup){await runCommand(setup.principal,{action:'report.generate',customerId:setup.customer,plotId:setup.p1,title:'Tomato Terrace · Sample field report'});console.log('Fictional estate and role accounts seeded.')}
+  else if(hostedPilot()) throw new Error('Pilot organization already exists. Seeding does not rotate passwords; use a fresh pilot database.')
   else console.log('Demo organization already exists. No demo records changed.')
 }
 

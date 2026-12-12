@@ -1,10 +1,11 @@
 import sharp from 'sharp'
 import { StoreError } from './db'
 
-export const MAX_PHOTO_BYTES=5*1024*1024
+import { MAX_PHOTO_BYTES, PHOTO_SIZE_ERROR, PHOTO_TYPES } from './upload-limits'
 export async function sanitizePhoto(file: File) {
-  if(file.size<10 || file.size>MAX_PHOTO_BYTES)throw new StoreError(413,'Choose a photo smaller than 5 MB.')
-  if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new StoreError(415,'Use a JPEG, PNG or WebP photo.')
+  if(file.size>MAX_PHOTO_BYTES)throw new StoreError(413,PHOTO_SIZE_ERROR)
+  if(file.size<10)throw new StoreError(422,'This photo could not be read.')
+  if(!PHOTO_TYPES.some(type=>type===file.type))throw new StoreError(415,'Use a JPEG, PNG or WebP photo.')
   try {
     const image=sharp(Buffer.from(await file.arrayBuffer()),{limitInputPixels:20_000_000,failOn:'warning'})
     const meta=await image.metadata()
@@ -19,9 +20,9 @@ export async function sanitizePhoto(file: File) {
   }
 }
 
-export async function readLimited(request: Request,limit:number) {
+export async function readLimited(request: Request,limit:number,message='This request is too large.') {
   const length=Number(request.headers.get('content-length'))
-  if(length>limit)throw new StoreError(413,'This upload is too large.')
+  if(length>limit)throw new StoreError(413,message)
   const reader=request.body?.getReader()
   if(!reader)return new Uint8Array(0)
   const parts: Uint8Array[]=[]
@@ -31,7 +32,7 @@ export async function readLimited(request: Request,limit:number) {
       const {done,value}=await reader.read()
       if(done)break
       total+=value.byteLength
-      if(total>limit){await reader.cancel();throw new StoreError(413,'This upload is too large.')}
+      if(total>limit){await reader.cancel();throw new StoreError(413,message)}
       parts.push(value)
     }
   } finally { reader.releaseLock() }

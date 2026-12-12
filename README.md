@@ -4,6 +4,10 @@ An unofficial, local-first demonstration of a farm operations workspace. Three r
 
 Already running Field Atlas? Back up before the [quantity-only Inputs upgrade](docs/inputs-migration.md). For an older release, see the [production timeline guide](docs/production-timelines.md) as well.
 
+## Temporary hosted pilot
+
+Read the [Vercel + Supabase pilot runbook](docs/hosted-pilot.md) before provisioning anything. It covers the private schema, restricted pooler role, verified TLS, secure seeding, mobile photo limits, launch checks and teardown. Git pushes do not deploy the app.
+
 ## Run locally
 
 Requirements: Node.js 22.12+, npm, and PostgreSQL 14+ with the standard `btree_gist` extension available. Use a **new, disposable database**; do not use a production database. The migration account must be able to create tables and enable that extension in this database. PostgreSQL includes it on typical installations (Linux packages may call it `postgresql-contrib`).
@@ -19,7 +23,7 @@ Requirements: Node.js 22.12+, npm, and PostgreSQL 14+ with the standard `btree_g
    ```
 5. Open [the local workspace](http://127.0.0.1:3000). For a production-build rehearsal, run `npm run build` followed by `npm start` instead of the dev server.
 
-Migrations are ordered and checksum-checked. Seeding requires `DEMO_MODE=1`, skips an already seeded organization, and never resets existing records. To replay from a clean slate, use a new disposable database. The app binds to loopback and is not set up for internet use.
+Migrations are ordered and checksum-checked. Seeding requires `DEMO_MODE=1`, skips an already seeded organization, and never resets existing records. To replay from a clean slate, use a new disposable database. The local app binds to loopback. Never expose the local quick-fill build or reuse its password in a hosted pilot.
 
 ### Demo logins
 

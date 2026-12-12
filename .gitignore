@@ -8,3 +8,6 @@ test-results/
 artifacts/
 *.log
 next-env.d.ts
+
+# Vercel project metadata (manual pilot deploys only)
+.vercel/

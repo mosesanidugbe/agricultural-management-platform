@@ -1,20 +1,23 @@
 import { NextResponse } from 'next/server'
 import { ZodError } from 'zod'
 import { appOrigin,branding } from '@/lib/config'
+import { hostedPilot } from '@/lib/pilot'
 import { hashPassword,login,logout,requirePrincipal } from '@/lib/auth'
 import { StoreError } from '@/lib/db'
 import { addActivity, addObservation, assertFieldCycle, getPhoto, getReport, getSnapshot, runCommand } from '@/lib/store'
 import { activitySchema,commandSchema,id,loginSchema,observationSchema } from '@/lib/validation'
-import { MAX_PHOTO_BYTES,readLimited,sanitizePhoto } from '@/lib/media'
+import { readLimited,sanitizePhoto } from '@/lib/media'
+import { MAX_PHOTO_REQUEST_BYTES, PHOTO_SIZE_ERROR } from '@/lib/upload-limits'
 import { renderReport } from '@/lib/pdf'
 
 export const dynamic='force-dynamic'
 export const runtime='nodejs'
 type Context={params:Promise<{path:string[]}>}
 const noStore={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}
-const json=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:noStore})
+const json=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{...noStore,...(status===429?{'Retry-After':'900'}:{})}})
 function checkMutation(request:Request) {
-  if(request.headers.get('origin')!==appOrigin()||request.headers.get('x-farm-request')!=='1'||request.headers.get('sec-fetch-site')==='cross-site'){
+  const site=request.headers.get('sec-fetch-site')
+  if(request.headers.get('origin')!==appOrigin()||request.headers.get('x-farm-request')!=='1'||(site!==null && site!=='same-origin')){
     throw new StoreError(403,'Open the workspace in its own tab to make changes.')
   }
 }
@@ -29,6 +32,7 @@ function fieldForm(text:FormDataEntryValue|null){
 }
 async function handle(request:Request,{params}:Context) {
   try {
+    if(hostedPilot())appOrigin() // Fail closed with missing or insecure configuration.
     const parts=(await params).path
     const key=parts.join('/')
     if(request.method==='POST'){
@@ -47,7 +51,7 @@ async function handle(request:Request,{params}:Context) {
         if(u.role!=='manager'&&u.role!=='admin')throw new StoreError(403,'Field access is required.')
         const type=request.headers.get('content-type')??''
         if(!/^multipart\/form-data;/i.test(type))throw new StoreError(415,'Send activity details and a supported photo.')
-        const bytes=await readLimited(request,MAX_PHOTO_BYTES+65_536)
+        const bytes=await readLimited(request,MAX_PHOTO_REQUEST_BYTES,PHOTO_SIZE_ERROR)
         const copy=new Request(request.url,{method:'POST',headers:{'content-type':type},body:bytes})
         const form=await copy.formData().catch(()=>{throw new StoreError(400,'The activity upload could not be read.')})
         const parsed=key==='observations'?observationSchema.parse(fieldForm(form.get('observation'))):activitySchema.parse(fieldForm(form.get('activity')))

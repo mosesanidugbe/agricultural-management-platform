@@ -2,13 +2,16 @@ import { expect,test,type BrowserContext,type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { PDFDocument } from 'pdf-lib'
 import type { ActivityInput,Command,Snapshot } from '../lib/contracts'
-import { DEMO_PASSWORD } from '../lib/config'
+import { DEMO_ACCOUNTS, LOCAL_DEMO_PASSWORD, seedPasswords } from '../lib/config'
+import { hostedPilot } from '../lib/pilot'
 import { farmToday } from '../lib/production-timeline'
 
 const origin=process.env.APP_ORIGIN||'http://127.0.0.1:3000'
 const headers={Origin:origin,'X-Farm-Request':'1'}
 const today=()=>farmToday()
 const testPass='Fictional-Test-2026!'
+const pilotPasswords=hostedPilot()?seedPasswords():[]
+const seededPassword=(email:string)=>hostedPilot()?pilotPasswords[DEMO_ACCOUNTS.findIndex(a=>a.email===email)]:LOCAL_DEMO_PASSWORD
 const label=(p:Page,text:string)=>p.getByLabel(text,{exact:true})
 const b=(p:Page,name:string)=>p.getByRole('button',{name,exact:true})
 async function nav(page:Page,name:string){
@@ -16,7 +19,7 @@ async function nav(page:Page,name:string){
   if(await menu.isVisible()&&await menu.getAttribute('aria-expanded')==='false')await menu.click()
   await page.getByRole('navigation',{name:'Portal navigation'}).getByRole('button',{name,exact:true}).click()
 }
-async function uiLogin(page:Page,email:string,password=DEMO_PASSWORD){
+async function uiLogin(page:Page,email:string,password=seededPassword(email)){
   await page.goto('/')
   await label(page,'Email address').fill(email)
   await label(page,'Password').fill(password)
@@ -28,7 +31,7 @@ async function state(c:BrowserContext):Promise<Snapshot>{
   expect(r.ok(),await r.text()).toBeTruthy()
   return r.json()
 }
-async function apiLogin(c:BrowserContext,email:string,password=DEMO_PASSWORD){
+async function apiLogin(c:BrowserContext,email:string,password=seededPassword(email)){
   const r=await c.request.post('/api/auth/login',{headers,data:{email,password}})
   expect(r.ok(),await r.text()).toBe(true)
 }
@@ -127,7 +130,7 @@ test('authentication, role boundaries, photo validation and assignment checks',a
   const admin=await browser.newContext(), manager=await browser.newContext(), customer=await browser.newContext(), anon=await browser.newContext()
   expect((await anon.request.get('/api/state')).status()).toBe(401)
   expect((await anon.request.post('/api/auth/login',{headers,data:{email:'manager@demo.example',password:'invalid-sample'}})).status()).toBe(401)
-  const sessionRes=await admin.request.post('/api/auth/login',{headers,data:{email:'admin@demo.example',password:DEMO_PASSWORD}})
+  const sessionRes=await admin.request.post('/api/auth/login',{headers,data:{email:'admin@demo.example',password:seededPassword('admin@demo.example')}})
   expect(sessionRes.status()).toBe(200)
   expect(sessionRes.headers()['set-cookie']).toMatch(/HttpOnly.*SameSite=strict/i)
   await apiLogin(manager,'manager@demo.example')
