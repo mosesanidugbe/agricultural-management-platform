@@ -291,7 +291,7 @@ export default function CustomerPortal({ initial }: { initial: Snapshot }) {
   }
 
   return (
-    <PortalShell brand={data.branding} user={data.me} tabs={tabs} active={tab} onNavigate={navigate} unreadCount={unread.length}>
+    <PortalShell brand={data.branding} user={data.me} tabs={tabs} active={tab} onNavigate={setTab} unreadCount={unread.length}>
       <div className="stack customer-ui">
         <Feedback error={error} notice={notice} />
         {tab === 'overview' && <CustomerOverview data={data} onNavigate={navigate} />}

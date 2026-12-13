@@ -578,10 +578,10 @@ export default function AdminPortal({ initial }: { initial: Snapshot }) {
   const [tab, setTab] = useState('overview')
   const [feedbackTab, setFeedbackTab] = useState('')
   const { data, send, error, busy, notice, refresh } = usePortal(initial)
-  const navigate = (target: string) => {
+  const navigate = (target: string, scroll = true) => {
     if (target !== tab) setFeedbackTab('')
     setTab(target)
-    window.scrollTo({top: 0})
+    if (scroll) window.scrollTo({top: 0})
   }
   const sendInView: Send = (command, success) => {
     setFeedbackTab(tab)
@@ -593,7 +593,7 @@ export default function AdminPortal({ initial }: { initial: Snapshot }) {
   }
   const props = { data, send: sendInView, busy }
   return (
-    <PortalShell brand={data.branding} user={data.me} tabs={nav} active={tab} onNavigate={navigate}>
+    <PortalShell brand={data.branding} user={data.me} tabs={nav} active={tab} onNavigate={target => navigate(target, false)}>
       <div className="admin stack">
         {feedbackTab === tab && <Feedback error={error} notice={notice} />}
         {tab === 'overview' && <Overview data={data} go={navigate} />}

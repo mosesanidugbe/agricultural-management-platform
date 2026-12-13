@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
 import { SlidersHorizontal, X } from 'lucide-react'
 
 type Surface = 'drawer' | 'account' | 'sheet'
@@ -21,7 +21,7 @@ export function Overlay({
   surface: Surface
   title: string
   id?: string
-  renderTrigger: (props: { id: string; open: boolean; show: () => void }) => ReactNode
+  renderTrigger: (props: { id: string; open: boolean; show: (event: MouseEvent<HTMLButtonElement>) => void }) => ReactNode
   children: (close: Close) => ReactNode
 }) {
   const uid = useId()
@@ -61,9 +61,10 @@ export function Overlay({
     fallback.current = window.setTimeout(finish, 400)
   }
 
-  function show() {
+  function show(event: MouseEvent<HTMLButtonElement>) {
     if (!dialog.current || dialog.current.open) return
-    trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    // Pointer activation does not necessarily focus a button (notably in Safari).
+    trigger.current = event.currentTarget
     pointerOnBackdrop.current = false
     dialog.current.showModal()
     setOpen(true)

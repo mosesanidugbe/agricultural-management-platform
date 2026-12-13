@@ -114,9 +114,14 @@ test('drawer traps focus, animates open and shut, locks scroll without shifting 
   await openNav(page).click()
   await page.mouse.click(380, 545)
   await expect(drawer(page)).toBeHidden()
-  await openNav(page).click()
+  // Safari pointer activation can open a button without placing focus on it.
+  await openNav(page).evaluate((button: HTMLButtonElement) => {
+    (document.activeElement as HTMLElement | null)?.blur()
+    button.click()
+  })
   await drawer(page).getByRole('button', { name: 'Close navigation' }).click()
   await expect(drawer(page)).toBeHidden()
+  await expect(openNav(page)).toBeFocused()
   await openNav(page).click()
   await page.setViewportSize({ width: 1024, height: 768 })
   await expect(drawer(page)).toBeHidden()
