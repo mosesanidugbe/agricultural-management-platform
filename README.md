@@ -8,6 +8,8 @@ Already running Field Atlas? Back up before the [quantity-only Inputs upgrade](d
 
 Read the [Vercel + Supabase pilot runbook](docs/hosted-pilot.md) before provisioning anything. It covers the private schema, restricted pooler role, verified TLS, secure seeding, mobile photo limits, launch checks and teardown. Git pushes do not deploy the app.
 
+[Account security and email recovery](docs/password-recovery.md) covers Resend setup, migration 005, and local tests. Email recovery is disabled until configured.
+
 ## Run locally
 
 Requirements: Node.js 22.12+, npm, and PostgreSQL 14+ with the standard `btree_gist` extension available. Use a **new, disposable database**; do not use a production database. The migration account must be able to create tables and enable that extension in this database. PostgreSQL includes it on typical installations (Linux packages may call it `postgresql-contrib`).

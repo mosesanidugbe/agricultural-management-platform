@@ -19,12 +19,22 @@ async function nav(page:Page,name:string){
   if(await menu.isVisible()&&await menu.getAttribute('aria-expanded')==='false')await menu.click()
   await page.getByRole('navigation',{name:'Portal navigation'}).getByRole('button',{name,exact:true}).click()
 }
-async function uiLogin(page:Page,email:string,password=seededPassword(email)){
+async function uiLogin(page:Page,email:string,password=seededPassword(email),temporary=false){
   await page.goto('/')
   await label(page,'Email address').fill(email)
   await label(page,'Password').fill(password)
   await b(page,'Sign in').click()
+  if(temporary){
+    await expect(page.getByRole('heading',{name:'Change password'})).toBeVisible()
+    await label(page,'Current password').fill(password)
+    await label(page,'New password').fill(testPass+'-chosen')
+    await label(page,'Confirm new password').fill(testPass+'-chosen')
+    await b(page,'Change password').click()
+    await page.getByRole('link',{name:'Back to sign in'}).click()
+    await uiLogin(page,email,testPass+'-chosen')
+  }
   await expect(b(page,'Sign out')).toBeVisible()
+
 }
 async function state(c:BrowserContext):Promise<Snapshot>{
   const r=await c.request.get('/api/state')
@@ -86,7 +96,7 @@ test('administrator allocates land, manager logs an authenticated photo, custome
   const entry=(await state(field)).activities.find(x=>x.title===update)!
   expect(entry.customerVisible).toBe(true)
 
-  await uiLogin(c,email,testPass)
+  await uiLogin(c,email,testPass,true)
   await nav(c,'Farm updates')
   await expect(c.getByRole('heading',{name:update,exact:true})).toBeVisible()
   const picture=c.getByRole('img',{name:'Progress photo: '+update})
@@ -174,6 +184,7 @@ test('each role fits desktop and phone layouts and renders its dedicated home',a
       await page.setViewportSize({width,height});await page.goto('/')
       await expect(page.getByRole('heading',{level:1}).first()).toBeVisible()
       await expect(b(page,'Sign out')).toBeVisible()
+      await expect(page.getByRole('link',{name:'Change password'})).toBeVisible()
       await page.evaluate(()=>document.fonts.ready)
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),role+' at '+width).toBe(true)
       if(save&&name!=='narrow')await page.screenshot({path:'artifacts/screens/'+role+'-'+name+'.png',fullPage:name==='desktop',animations:'disabled'})
@@ -419,6 +430,10 @@ test('input write validation, assignments and concurrent stock protection are en
   const managerId=((await createdManager.json()) as Snapshot).users.find(user=>user.email===email)!.id
   expect((await command(admin,{action:'assignment.set',managerId,plotId:tomato.plotId,assigned:true})).ok()).toBe(true)
   await apiLogin(manager,email,testPass)
+  expect((await manager.request.get('/api/state')).status()).toBe(403)
+  const changed=await manager.request.post('/api/auth/change-password',{headers,data:{currentPassword:testPass,newPassword:testPass+'-chosen',confirmation:testPass+'-chosen'}})
+  expect(changed.ok(),await changed.text()).toBe(true)
+  await apiLogin(manager,email,testPass+'-chosen')
   const def={action:'input.create',plotId:tomato.plotId,name:'Stock check seed',unit:'kg'} as const
   expect((await command(customer,def)).status()).toBe(403)
   expect((await command(other,def)).status()).toBe(404)

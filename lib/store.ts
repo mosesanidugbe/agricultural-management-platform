@@ -336,8 +336,8 @@ export async function runCommand(p: Principal,cmd: Command,passwordHash?: string
         role(p,'admin')
         if (cmd.role !== 'customer' && cmd.role !== 'manager') return invalid('Only customers and managers can be added in the prototype.')
         if (!passwordHash) return invalid('Account credentials are unavailable.')
-        id = await rowId(db,`INSERT INTO users(org_id,name,email,role,password_hash)
-          VALUES($1,$2,$3,$4,$5) RETURNING id`,[p.orgId,cmd.name,cmd.email.trim().toLowerCase(),cmd.role,passwordHash])
+        id = await rowId(db,`INSERT INTO users(org_id,name,email,role,password_hash,must_change_password)
+          VALUES($1,$2,$3,$4,$5,true) RETURNING id`,[p.orgId,cmd.name,cmd.email.trim().toLowerCase(),cmd.role,passwordHash])
         detail = `Created ${cmd.role} account for ${cmd.name}.`
         break
       }
@@ -345,7 +345,10 @@ export async function runCommand(p: Principal,cmd: Command,passwordHash?: string
         role(p,'admin')
         id = await rowId(db,`UPDATE users SET active=$3 WHERE org_id=$1 AND id=$2 AND role IN('customer','manager') RETURNING id`,
           [p.orgId,cmd.userId,cmd.active])
-        if (!cmd.active) await db.query('DELETE FROM sessions WHERE org_id=$1 AND user_id=$2',[p.orgId,id])
+        if (!cmd.active) {
+          await db.query('DELETE FROM sessions WHERE org_id=$1 AND user_id=$2',[p.orgId,id])
+          await db.query('DELETE FROM password_recovery_tokens WHERE org_id=$1 AND user_id=$2',[p.orgId,id])
+        }
         detail = cmd.active ? 'Reactivated a non-admin account.' : 'Suspended a non-admin account and revoked its sessions.'
         break
       }

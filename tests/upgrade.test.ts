@@ -84,3 +84,30 @@ test('004 removes legacy financial records only and starts an empty quantity led
     assert.equal((await db.query('SELECT 1 FROM input_movements')).rowCount,0)
   }finally{await db.query('ROLLBACK').catch(()=>undefined);await db.end()}
 })
+
+test('005 keeps existing credentials, sessions and customer allocations unchanged',{skip:!database},async()=>{
+  const db=new Client({connectionString:database})
+  await db.connect()
+  try {
+    await db.query('BEGIN')
+    const schema='upgrade_test_'+randomBytes(8).toString('hex')
+    await db.query('CREATE SCHEMA '+schema)
+    await db.query('SET LOCAL search_path TO '+schema+',public')
+    const sql=async (name:string)=>db.query(await readFile(new URL('../db/'+name,import.meta.url),'utf8'))
+    await sql('001_core.sql')
+    await sql('002_login.sql')
+    const {rows:[{id:orgId}]}=await db.query("INSERT INTO orgs(slug,name) VALUES('migration','Migration fixture') RETURNING id")
+    const {rows:[{id:userId}]}=await db.query("INSERT INTO users(org_id,email,name,role,password_hash) VALUES ($1,'existing@example.test','Existing Customer','customer','old-fictional-hash-value') RETURNING id",[orgId])
+    const {rows:[{id:farmId}]}=await db.query("INSERT INTO farms(org_id,name,location) VALUES($1,'Migration farm','Fictional') RETURNING id",[orgId])
+    const {rows:[{id:plotId}]}=await db.query("INSERT INTO plots(org_id,farm_id,code,name,area_ha) VALUES($1,$2,'MIG-01','Plot',1) RETURNING id",[orgId,farmId])
+    await db.query("INSERT INTO allocations(org_id,customer_id,plot_id,kind,start_date) VALUES($1,$2,$3,'OWN','2026-01-01')",[orgId,userId,plotId])
+    await db.query("INSERT INTO sessions(token_hash,org_id,user_id,expires_at) VALUES('migration-fixture',$1,$2,now()+interval '1 hour')",[orgId,userId])
+    await sql('003_production_timeline.sql')
+    await sql('004_quantities_only.sql')
+    await sql('005_password_management.sql')
+    assert.deepEqual((await db.query('SELECT password_hash,must_change_password FROM users WHERE id=$1',[userId])).rows[0],
+      {password_hash:'old-fictional-hash-value',must_change_password:false})
+    assert.equal((await db.query('SELECT user_id FROM sessions')).rows[0].user_id,userId)
+    assert.equal((await db.query('SELECT plot_id FROM allocations WHERE customer_id=$1',[userId])).rows[0].plot_id,plotId)
+  } finally { await db.query('ROLLBACK').catch(()=>undefined); await db.end() }
+})

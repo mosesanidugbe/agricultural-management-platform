@@ -161,3 +161,18 @@ td{font-size:13px}
 .production-note{font-size:11px;color:var(--muted);line-height:1.4}
 .production-compact{padding:10px;gap:7px}
 @media(min-width:1180px){.production-timeline:not(.production-compact) .production-facts{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}}
+
+/* Account access shares the estate typography, colors and form controls. */
+.account-layout{width:min(100%,510px);margin:auto}
+.account-panel{padding:clamp(24px,5vw,39px)}
+.account-emblem{width:52px;height:52px;display:grid;place-items:center;border-radius:15px;background:#e7eee3;color:var(--brand);margin:0 0 19px}
+.account-panel h1{font:570 clamp(36px,8vw,52px)/1.05 'Newsreader Variable',Georgia,serif;letter-spacing:-.045em;margin:8px 0}
+.account-panel .feedback{margin:14px 0 0}
+.account-links{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:14px}
+.account-link{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0;border:0;background:none;color:#245642;font-size:14px;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.forgot-link{justify-self:end}
+.account-note{display:flex;justify-content:center;align-items:center;gap:7px;color:var(--muted);font-size:12px;padding-top:16px}
+.account-action{text-decoration:none}
+@media(max-width:760px){.account-action{min-width:44px;min-height:44px;padding:6px}.account-action span{display:none}}
+
+.password-hint{margin-top:-7px}
