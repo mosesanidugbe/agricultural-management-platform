@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import type { Cycle } from '@/lib/contracts'
 import { productionTimeline,timelineDate } from '@/lib/production-timeline'
 import { cropCycleStatus } from '@/lib/crop-cycle-status'
@@ -16,7 +17,10 @@ export function ProductionTimeline({cycle,compact=false,asOf}:{cycle:Cycle;compa
     <strong className="production-heading">Production timeline</strong>
     {model.percent!==null&&<>
       <div className="production-progress-label"><span>{label}{model.state==='completed'?' at completion':''}</span><strong>{model.percent}%</strong></div>
-      <progress value={model.percent} max={100} aria-label={label}/>
+      <progress className="sr-only" value={model.percent} max={100} aria-label={label}/>
+      <div className="motion-progress" aria-hidden="true">
+        <span style={{'--progress-fraction': model.percent/100} as CSSProperties}/>
+      </div>
     </>}
     <dl className="production-facts">
       <div><dt>Actual planting date</dt><dd>{dateLabel(cycle.plantingDate)}</dd></div>

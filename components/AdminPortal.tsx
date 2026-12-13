@@ -13,6 +13,7 @@ import {
 import { productionTimeline } from '../lib/production-timeline'
 import { InputLedger } from './InputLedger'
 import { CropCycleBadge, ProductionTimeline } from './ProductionTimeline'
+import { ResponsiveFilters } from './motion'
 import { Empty, Feedback, Metric, PageHead, Pill, PortalShell, SectionHead, usePortal } from './ui'
 import './admin.css'
 
@@ -337,7 +338,7 @@ function Land({ data, send, busy }: PanelProps) {
       </Editor>}
       <section className="panel">
         <SectionHead title="Plot register" description={plots.length + ' visible ' + (plots.length === 1 ? 'plot' : 'plots') + ' · ' + available.length + ' available across the estate'} action={<div className="admin-row-controls"><button className="btn btn-secondary" type="button" onClick={() => setEditor('farm')}><Plus size={16} /> New farm</button><button className="btn btn-secondary" type="button" disabled={!data.farms.length} onClick={() => setEditor('plot')}><Plus size={16} /> New plot</button></div>} />
-        <div className="admin-filter"><label className="field">Farm filter<select aria-label="Farm filter" value={farmFilter} onChange={e => setFarmFilter(e.target.value)}><option value="">All farms</option>{data.farms.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
+        <ResponsiveFilters label="Filter plots" className="admin-filter" count={Number(Boolean(farmFilter))}><label className="field">Farm filter<select aria-label="Farm filter" value={farmFilter} onChange={e => setFarmFilter(e.target.value)}><option value="">All farms</option>{data.farms.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label></ResponsiveFilters>
         {plots.length ? <div className="admin-plot-grid">
           {plots.map(p => {
             const a = allocated.get(p.id)
@@ -577,10 +578,10 @@ export default function AdminPortal({ initial }: { initial: Snapshot }) {
   const [tab, setTab] = useState('overview')
   const [feedbackTab, setFeedbackTab] = useState('')
   const { data, send, error, busy, notice, refresh } = usePortal(initial)
-  const navigate = (target: string) => {
+  const navigate = (target: string, scroll = true) => {
     if (target !== tab) setFeedbackTab('')
     setTab(target)
-    window.scrollTo({top: 0})
+    if (scroll) window.scrollTo({top: 0})
   }
   const sendInView: Send = (command, success) => {
     setFeedbackTab(tab)
@@ -592,7 +593,7 @@ export default function AdminPortal({ initial }: { initial: Snapshot }) {
   }
   const props = { data, send: sendInView, busy }
   return (
-    <PortalShell brand={data.branding} user={data.me} tabs={nav} active={tab} onNavigate={navigate}>
+    <PortalShell brand={data.branding} user={data.me} tabs={nav} active={tab} onNavigate={target => navigate(target, false)}>
       <div className="admin stack">
         {feedbackTab === tab && <Feedback error={error} notice={notice} />}
         {tab === 'overview' && <Overview data={data} go={navigate} />}

@@ -4,6 +4,7 @@ import { PDFDocument } from 'pdf-lib'
 import type { ActivityInput,Command,Snapshot } from '../lib/contracts'
 import { DEMO_ACCOUNTS, LOCAL_DEMO_PASSWORD, seedPasswords } from '../lib/config'
 import { hostedPilot } from '../lib/pilot'
+import { useSeedSession } from './support/seed-session'
 import { farmToday } from '../lib/production-timeline'
 
 const origin=process.env.APP_ORIGIN||'http://127.0.0.1:3000'
@@ -13,11 +14,15 @@ const testPass='Fictional-Test-2026!'
 const pilotPasswords=hostedPilot()?seedPasswords():[]
 const seededPassword=(email:string)=>hostedPilot()?pilotPasswords[DEMO_ACCOUNTS.findIndex(a=>a.email===email)]:LOCAL_DEMO_PASSWORD
 const label=(p:Page,text:string)=>p.getByLabel(text,{exact:true})
-const b=(p:Page,name:string)=>p.getByRole('button',{name,exact:true})
+const b=(p:Page,name:string|RegExp)=>p.getByRole('button',{name,exact:true})
 async function nav(page:Page,name:string){
   const menu=page.locator('[aria-controls="workspace-menu"]')
-  if(await menu.isVisible()&&await menu.getAttribute('aria-expanded')==='false')await menu.click()
-  await page.getByRole('navigation',{name:'Portal navigation'}).getByRole('button',{name,exact:true}).click()
+  const mobile=await menu.isVisible()
+  if(mobile&&await menu.getAttribute('aria-expanded')==='false')await menu.click()
+  const item=page.getByRole('navigation',{name:'Portal navigation'}).getByRole('button',{name,exact:true})
+  await item.click()
+  if(mobile)await expect(menu).toHaveAttribute('aria-expanded','false')
+  else await expect(item).toHaveAttribute('aria-current','page')
 }
 async function uiLogin(page:Page,email:string,password=seededPassword(email),temporary=false){
   await page.goto('/')
@@ -33,7 +38,7 @@ async function uiLogin(page:Page,email:string,password=seededPassword(email),tem
     await page.getByRole('link',{name:'Back to sign in'}).click()
     await uiLogin(page,email,testPass+'-chosen')
   }
-  await expect(b(page,'Sign out')).toBeVisible()
+  await expect(b(page,/^Open account menu/)).toBeVisible()
 
 }
 async function state(c:BrowserContext):Promise<Snapshot>{
@@ -92,7 +97,7 @@ test('administrator allocates land, manager logs an authenticated photo, custome
   await b(f,'Save activity').click()
   await expect.poll(async()=>(await state(field)).activities.find(x=>x.title===update)?.photoId).toBeTruthy()
   await f.reload()
-  await expect(b(f,'Sign out')).toBeVisible()
+  await expect(b(f,/^Open account menu/)).toBeVisible()
   const entry=(await state(field)).activities.find(x=>x.title===update)!
   expect(entry.customerVisible).toBe(true)
 
@@ -115,7 +120,7 @@ test('administrator allocates land, manager logs an authenticated photo, custome
   await b(a,'Generate report').click()
   await expect(a.getByRole('link',{name:'Download PDF: '+title})).toBeVisible()
   await c.reload()
-  await expect(b(c,'Sign out')).toBeVisible()
+  await expect(b(c,/^Open account menu/)).toBeVisible()
   await nav(c,'Reports')
   const link=c.getByRole('link',{name:'Download PDF: '+title})
   const href=(await link.getAttribute('href'))!
@@ -177,14 +182,18 @@ test('each role fits desktop and phone layouts and renders its dedicated home',a
   if(save)await mkdir('artifacts/screens',{recursive:true})
   for(const role of ['admin','manager','customer'] as const){
     const context=await browser.newContext()
-    await apiLogin(context,role+'@demo.example')
+    await useSeedSession(context,role+'@demo.example')
     const page=await context.newPage(), errors:string[]=[]
     page.on('pageerror',e=>errors.push(e.message))
     for(const [name,width,height] of [['desktop',1440,1110],['mobile',390,844],['narrow',320,740]] as const){
       await page.setViewportSize({width,height});await page.goto('/')
       await expect(page.getByRole('heading',{level:1}).first()).toBeVisible()
-      await expect(b(page,'Sign out')).toBeVisible()
+      await expect(b(page,/^Open account menu/)).toBeVisible()
+      await b(page,/^Open account menu/).click()
       await expect(page.getByRole('link',{name:'Change password'})).toBeVisible()
+      await expect(b(page,'Sign out')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(b(page,/^Open account menu/)).toBeFocused()
       await page.evaluate(()=>document.fonts.ready)
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),role+' at '+width).toBe(true)
       if(save&&name!=='narrow')await page.screenshot({path:'artifacts/screens/'+role+'-'+name+'.png',fullPage:name==='desktop',animations:'disabled'})
@@ -203,7 +212,9 @@ test('crop cards show one status in the header and none in the timeline across a
   for(const {role,tab,card,header} of cases){
     const context=await browser.newContext({viewport:{width:390,height:844}})
     const page=await context.newPage()
-    await uiLogin(page,role+'@demo.example')
+    await useSeedSession(context,role+'@demo.example')
+    await page.goto('/')
+    await expect(b(page,/^Open account menu/)).toBeVisible()
     await nav(page,tab)
     for(const width of [320,1440]){
       await page.setViewportSize({width,height:950})
@@ -395,7 +406,7 @@ test('input quantities persist after mobile acquisition and application; admin c
   await movement('applied','2.25')
   await expect(row.getByText('6.25 kg',{exact:true})).toBeVisible()
   await m.reload()
-  await expect(b(m,'Sign out')).toBeVisible()
+  await expect(b(m,/^Open account menu/)).toBeVisible()
   await nav(m,'Tasks & inputs')
   await expect(row.getByText('6.25 kg',{exact:true})).toBeVisible()
   expect(await m.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)

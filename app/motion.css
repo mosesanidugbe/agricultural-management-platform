@@ -1,0 +1,225 @@
+/* Shared timings and surfaces. Motion reveals hierarchy; it never gates data or navigation. */
+:root {
+  --motion-press: 125ms;
+  --motion-toggle: 250ms;
+  --motion-drawer: 300ms;
+  --motion-page: 250ms;
+  --motion-dialog: 200ms;
+  --motion-progress: 700ms;
+  --motion-out: cubic-bezier(.2,.72,.24,1);
+  --chrome-height: 60px;
+  --chrome-gutter: clamp(12px,3.6vw,18px);
+  --shadow-menu: 0 16px 50px #10241c38, 0 2px 9px #10241c1f;
+}
+
+html { scrollbar-gutter: stable; }
+html:has(.motion-overlay[open]) { overflow: hidden; overscroll-behavior: none; }
+.sr-only { position:absolute; inline-size:1px; block-size:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0; }
+.mobile-chrome,.mobile-filters { display:none; }
+.estate-sidebar { overflow-y:auto; overscroll-behavior:contain; }
+.estate-topbar { position:relative; z-index:3; }
+.top-actions { gap:8px; }
+.chrome-button {
+  position:relative; display:inline-flex; align-items:center; justify-content:center;
+  min-inline-size:44px; min-block-size:44px; padding:0; color:var(--brand-dark);
+  background:transparent; border:1px solid transparent; border-radius:12px; flex:none;
+}
+.chrome-button:hover,.chrome-button[aria-expanded=true] { background:#eaf0e5; border-color:#dbe4d6; }
+.account-trigger { gap:5px; padding-inline:5px; }
+.account-trigger .avatar { inline-size:32px; block-size:32px; }
+.avatar { box-shadow:inset 0 0 0 1px #21493619; }
+.account-caret { transition:transform var(--motion-toggle) var(--motion-out); }
+.account-trigger[aria-expanded=true] .account-caret { transform:rotate(180deg); }
+.notification-count,.filter-count {
+  display:inline-grid; place-items:center; min-inline-size:17px; min-block-size:17px; padding-inline:3px;
+  border-radius:999px; background:var(--brand); color:#fffdf4; font:800 10px/1 var(--sans);
+}
+.notification-count {
+  position:absolute; inset-block-start:3px; inset-inline-end:1px; box-shadow:0 0 0 2px var(--cream);
+  animation:motion-pop var(--motion-dialog) var(--motion-out) both;
+}
+
+/* Native <dialog> keeps the backdrop, modal and focus above all portal layers. */
+.motion-overlay {
+  color:var(--ink); background:var(--surface); border:1px solid var(--line); margin:0; padding:0;
+  inline-size:min(340px,calc(100% - 24px)); max-inline-size:none; max-block-size:calc(100dvh - 90px);
+  position:fixed; inset:auto; overflow:auto; overscroll-behavior:contain;
+  box-shadow:var(--shadow-menu); border-radius:16px;
+}
+.motion-overlay::backdrop { background:#10291f68; touch-action:none; }
+.motion-overlay[open]::backdrop { animation:backdrop-enter var(--overlay-time,var(--motion-dialog)) ease-out both; }
+.motion-overlay[data-exiting]::backdrop { animation:backdrop-exit var(--overlay-time,var(--motion-dialog)) ease-in both; }
+.overlay-inner { padding:12px; }
+.overlay-heading { display:flex; align-items:center; gap:9px; flex-direction:row-reverse; justify-content:space-between; min-inline-size:0; }
+.overlay-heading h2 { font:650 25px/1.05 var(--heading); }
+.overlay-close { margin-inline-end:-4px; }
+.motion-account { inset-block-start:58px; inset-inline-end:clamp(12px,3.3vw,47px); position:absolute; }
+.motion-account[open] { animation:panel-enter var(--motion-dialog) var(--motion-out) both; }
+.motion-account[data-exiting] { animation:panel-exit var(--motion-dialog) ease-in both; }
+.motion-account::backdrop { background:#10291f27; }
+.motion-account .overlay-heading { padding-inline-start:6px; }
+.account-identity {
+  display:flex; align-items:center; gap:10px; min-inline-size:0; padding:10px 12px; margin-block:6px 9px;
+  border:1px solid #dce5d6; border-radius:11px; background:#ecf0e6; overflow-wrap:anywhere;
+}
+.account-identity .avatar { flex:none; inline-size:36px; block-size:36px; }
+.account-identity strong,.account-identity small { display:block; }
+.account-identity strong { font-size:13px; }
+.account-identity small { font-size:11px; color:var(--muted); }
+.account-options { display:grid; gap:3px; }
+.account-options :is(a,button) {
+  inline-size:100%; min-block-size:44px; display:flex; align-items:center; gap:10px; text-align:start;
+  border:0; border-radius:9px; padding:8px 11px; background:none; color:var(--ink);
+  font-size:13px; font-weight:750;
+}
+.account-options :is(a,button):hover { background:#edf1e8; }
+.account-options button:last-child { color:var(--danger); }
+
+.motion-page,.sign-layout,.account-layout { animation:page-enter var(--motion-page) var(--motion-out) both; }
+.feedback { animation:page-enter var(--motion-dialog) var(--motion-out) both; }
+.feedback-success svg { animation:motion-pop var(--motion-page) var(--motion-out) both; }
+.motion-notifications li:nth-child(-n+3) { animation:page-enter var(--motion-page) var(--motion-out) both; }
+.motion-notifications li:nth-child(2) { animation-delay:30ms; }
+.motion-notifications li:nth-child(3) { animation-delay:60ms; }
+:is(.btn,.chrome-button,.estate-navgroup button,.account-options a,.account-options button,.demo-choices button) {
+  transition:transform var(--motion-press) var(--motion-out),background-color var(--motion-press),border-color var(--motion-press),color var(--motion-press);
+}
+:is(.btn,.chrome-button,.estate-navgroup button,.account-options a,.account-options button,.demo-choices button):not(:disabled):active { transform:scale(.97); }
+@media(hover:hover) and (pointer:fine) {
+  :is(.metric,.admin-plot,.cust-plot,.fm-plot) { transition:transform var(--motion-dialog) var(--motion-out),border-color var(--motion-dialog),box-shadow var(--motion-dialog); }
+  :is(.metric,.admin-plot,.cust-plot,.fm-plot):hover {
+    transform:translateY(-2px); border-color:#b4c8b7; box-shadow:0 5px 13px #213f2d12;
+  }
+}
+:where(details) > summary { cursor:pointer; }
+:where(details[open]) > summary ~ * { animation:page-enter var(--motion-dialog) var(--motion-out) both; }
+@supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+  :where(details)::details-content {
+    interpolate-size:allow-keywords; height:0; overflow:clip;
+    transition:height var(--motion-dialog) var(--motion-out),content-visibility var(--motion-dialog) allow-discrete;
+  }
+  :where(details[open])::details-content { height:auto; }
+}
+.motion-progress { height:7px; border-radius:8px; overflow:hidden; background:#dce6db; }
+.motion-progress > span {
+  display:block; width:100%; height:100%; border-radius:inherit; background:var(--brand);
+  transform-origin:left; transform:scaleX(var(--progress-fraction));
+  animation:progress-fill var(--motion-progress) var(--motion-out) both;
+  transition:transform var(--motion-progress) var(--motion-out);
+}
+.production-overdue .motion-progress > span { background:#a57429; }
+.loading-screen { min-height:100dvh; display:grid; align-content:center; justify-items:center; padding:24px 16px; }
+.loading-skeleton { width:min(680px,100%); padding:clamp(18px,4vw,36px); }
+.loading-skeleton p { margin-bottom:18px; color:var(--muted); font-weight:650; }
+.skeleton-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.skeleton-grid i,.skeleton-heading {
+  display:block; height:68px; border-radius:10px; background:#e8ede2; animation:skeleton-pulse 1.2s ease-in-out alternate 4;
+}
+.skeleton-heading { height:15px; width:58%; margin-bottom:13px; }
+.skeleton-grid i:nth-child(even) { animation-delay:140ms; }
+
+@media(max-width:760px) {
+  html { scrollbar-gutter:auto; }
+  .estate-topbar {
+    position:sticky; top:0; z-index:4; min-height:calc(var(--chrome-height) + env(safe-area-inset-top));
+    gap:8px; padding:calc(7px + env(safe-area-inset-top)) var(--chrome-gutter) 7px;
+    box-shadow:0 1px 4px #213a2d0a;
+  }
+  .mobile-chrome { display:flex; align-items:center; gap:7px; min-inline-size:0; }
+  .mobile-chrome .brand-lockup { gap:7px; }
+  .mobile-chrome .brand-mark { inline-size:31px; block-size:31px; border-radius:9px; }
+  .mobile-chrome .brand-mark svg { width:20px; height:20px; }
+  .mobile-chrome .brand-lockup strong { font-size:clamp(18px,5.4vw,23px); line-height:1; }
+  .mobile-chrome .brand-lockup small,.breadcrumb,.desktop-demo,.account-caret,.desktop-filters { display:none!important; }
+  .top-actions { gap:2px; }
+  .account-trigger { padding:0; }
+  .estate-main { scroll-margin-top:calc(var(--chrome-height) + 6px); padding-inline:var(--chrome-gutter); }
+  .estate-main .page-head h1 { font-size:clamp(34px,9.4vw,56px); margin-block:5px 6px; }
+  .estate-main .lede { font-size:14px; }
+  .estate-main :is(.fm-editor,.admin-editor) { scroll-margin-top:calc(var(--chrome-height) + 12px); }
+  .estate-main .section-head { row-gap:6px; }
+  .section-head h2 { font-size:25px; }
+  .btn,.estate-navgroup button,.password-box button,.demo-choices button { min-height:44px; }
+  .password-box button { inset-block-start:0; inset-inline-end:1px; inline-size:44px; }
+  .field :is(input:not([type=checkbox]),select,textarea) { font-size:16px; min-height:44px; }
+  .sign-header { flex-wrap:wrap; }
+  .sign-panel h2 { font-size:clamp(40px,12vw,54px); }
+  .account-panel { padding:clamp(16px,6vw,32px); }
+  .account-note { text-align:center; align-items:flex-start; }
+  .account-note svg { flex:none; }
+  .hamburger { width:22px; height:18px; position:relative; display:block; }
+  .hamburger i {
+    position:absolute; inset-inline:0; top:8px; height:2px; border-radius:2px; background:currentColor;
+    transition:transform var(--motion-toggle) var(--motion-out),opacity var(--motion-toggle);
+  }
+  .hamburger i:first-child { transform:translateY(-6px); }
+  .hamburger i:last-child { transform:translateY(6px); }
+  .hamburger[data-expanded] i:first-child { transform:rotate(45deg); }
+  .hamburger[data-expanded] i:nth-child(2) { opacity:0; }
+  .hamburger[data-expanded] i:last-child { transform:rotate(-45deg); }
+  .motion-drawer {
+    --overlay-time:var(--motion-drawer); inset:0 auto auto 0; border:0; border-inline-end:1px solid #d8dfd1;
+    border-radius:0 17px 17px 0; inline-size:min(305px,calc(100% - 46px)); max-block-size:none; block-size:100dvh;
+    background:#f3f5ec;
+  }
+  .motion-drawer[open] { animation:drawer-enter var(--motion-drawer) var(--motion-out) both; }
+  .motion-drawer[data-exiting] { animation:drawer-exit var(--motion-drawer) var(--motion-out) both; }
+  .motion-drawer .overlay-inner {
+    min-height:100%; display:flex; flex-direction:column; padding:calc(7px + env(safe-area-inset-top)) var(--chrome-gutter) max(14px,env(safe-area-inset-bottom));
+  }
+  .motion-drawer .overlay-heading { flex-direction:row; justify-content:flex-start; min-height:46px; }
+  .motion-drawer .overlay-close { margin:0; }
+  .motion-drawer h2 { font-size:22px; }
+  .motion-drawer .side-label { margin:18px 10px 8px; }
+  .motion-drawer .estate-navgroup button { inline-size:100%; }
+  .drawer-foot { margin-block-start:auto; padding-block-start:18px; }
+  .motion-drawer[open] .hamburger i:first-child { animation:cross-top var(--motion-toggle) var(--motion-out) both; }
+  .motion-drawer[open] .hamburger i:nth-child(2) { animation:cross-mid var(--motion-toggle) var(--motion-out) both; }
+  .motion-drawer[open] .hamburger i:last-child { animation:cross-end var(--motion-toggle) var(--motion-out) both; }
+  .motion-drawer[data-exiting] .hamburger i:first-child { animation-name:uncross-top; }
+  .motion-drawer[data-exiting] .hamburger i:nth-child(2) { animation-name:uncross-mid; }
+  .motion-drawer[data-exiting] .hamburger i:last-child { animation-name:uncross-end; }
+  .mobile-filters { display:block; margin-block-end:12px; }
+  .filter-trigger { justify-content:flex-start; }
+  .motion-sheet,.motion-account {
+    position:fixed; inset:auto 0 0; inline-size:100%; max-block-size:calc(100dvh - 48px);
+    border-radius:20px 20px 0 0; border-width:1px 0 0;
+  }
+  .motion-sheet .overlay-inner,.motion-account .overlay-inner {
+    width:min(100%,540px); margin-inline:auto; padding:10px 18px max(18px,env(safe-area-inset-bottom));
+  }
+  .motion-sheet[open],.motion-account[open] { animation:sheet-enter var(--motion-dialog) var(--motion-out) both; }
+  .motion-sheet[data-exiting],.motion-account[data-exiting] { animation:sheet-exit var(--motion-dialog) var(--motion-out) both; }
+  .motion-account::backdrop { background:#10291f68; }
+  .sheet-fields { display:grid; gap:13px; margin-top:10px; }
+  .sheet-fields .btn-primary { margin-top:3px; }
+}
+
+@keyframes page-enter { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+@keyframes panel-enter { from { opacity:0; transform:translateY(-5px); } to { opacity:1; transform:translateY(0); } }
+@keyframes panel-exit { to { opacity:0; transform:translateY(-5px); } }
+@keyframes drawer-enter { from { transform:translateX(-100%); } to { transform:translateX(0); } }
+@keyframes drawer-exit { to { transform:translateX(-100%); } }
+@keyframes sheet-enter { from { transform:translateY(100%); } to { transform:translateY(0); } }
+@keyframes sheet-exit { to { transform:translateY(100%); } }
+@keyframes backdrop-enter { from { opacity:0; } to { opacity:1; } }
+@keyframes backdrop-exit { to { opacity:0; } }
+@keyframes cross-top { from { transform:translateY(-6px); } to { transform:rotate(45deg); } }
+@keyframes cross-mid { from { opacity:1; } to { opacity:0; } }
+@keyframes cross-end { from { transform:translateY(6px); } to { transform:rotate(-45deg); } }
+@keyframes progress-fill { from { transform:scaleX(0); } to { transform:scaleX(var(--progress-fraction)); } }
+@keyframes motion-pop { from { opacity:0; transform:scale(.84); } to { opacity:1; transform:scale(1); } }
+@keyframes skeleton-pulse { to { opacity:.52; } }
+
+@media(prefers-reduced-motion:reduce) {
+  :is(.motion-page,.motion-overlay,.motion-drawer .hamburger i,.motion-progress > span,.sign-layout,.account-layout,.feedback,.feedback svg,.notification-count,.motion-notifications li:nth-child(-n+3),.skeleton-grid i,.skeleton-heading,details > summary ~ *) {
+    animation:none!important; transition:none!important;
+  }
+  .motion-overlay::backdrop { animation:none!important; }
+  :is(.btn,.chrome-button,.estate-navgroup button,.account-options a,.account-options button,.demo-choices button):active,
+  :is(.metric,.admin-plot,.cust-plot,.fm-plot):hover { transform:none; }
+}
+
+@keyframes uncross-top { from { transform:rotate(45deg); } to { transform:translateY(-6px); } }
+@keyframes uncross-mid { from { opacity:0; } to { opacity:1; } }
+@keyframes uncross-end { from { transform:rotate(-45deg); } to { transform:translateY(6px); } }

@@ -1,0 +1,17 @@
+# Field Atlas UI and motion refresh
+
+This is a presentation-only update. It keeps the Field Atlas sprout mark, serif headings, forest-and-cream palette, and existing role navigation. No account data, permissions, notification rules, API endpoints, database schema, environment settings, or dependencies change. No migration or reseed is needed for this update.
+
+## What to review
+
+- **Navigation:** At 760 CSS pixels and below, the header sticks to the top and the hamburger opens a sidebar from the left. The current view is indicated visually and through `aria-current`. Close the drawer with X, Escape, a tap on the scrim, or a navigation item. Closing without navigating restores focus to the original control; navigating focuses the destination's main content. The underlying page doesn't scroll or shift while a modal is open. Tablet and desktop keep the existing side navigation.
+- **Account and notifications:** Sign out and password changes are under the initials button. Customers can open Profile there, too. Customer notifications use the existing unread count and inbox; no bell is shown on roles without that inbox. Opening the bell does not mark notifications read.
+- **Filters:** Customer updates, manager activities, and the administrator's plot register use bottom sheets on phones and the existing in-page controls on larger screens. The filtered results update as selections change; **Show results** closes the sheet. Filter controls still use native selects and checkboxes. Complex forms remain in-page rather than moving into small overlays.
+- **Motion:** Shared CSS tokens set button feedback to 125 ms, hamburger to 250 ms, drawer to 300 ms, page entrance to 250 ms, dialog/sheet to 200 ms, and timeline fill to 700 ms. The progress bar still exposes the real elapsed-time value through a native `progress` element. Cards lift on hover-capable devices only. Native accordions animate their height where CSS supports it and remain usable with a simple open/close elsewhere. Status and success messages animate without delaying actions. The route skeleton is shown only while the real workspace is loading.
+- **Accessibility:** Overlays use native modal dialogs, which sit above page content and keep the background inert. Keyboard focus, descriptive labels, 44 px primary mobile touch targets, contrast, and reduced-motion behavior are part of the review. Reduced motion skips entrance/exit effects and visual scaling while preserving every action.
+
+## Verify locally
+
+Follow the [local setup](../README.md) for a disposable, seeded PostgreSQL database. Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build`. Start the app and run `npm run test:e2e -- tests/motion.spec.ts` for the focused navigation and motion checks, or `npm run test:e2e` for the complete suite. Browser tests mutate fictional data, so start from a fresh fixture for a complete rerun. The [recovery test instructions](password-recovery.md#test-without-sending-mail) and [pilot runbook](hosted-pilot.md) describe the optional database, email and hosted-mode fixtures.
+
+The browser matrix checks all three roles at 320, 360, 390, and 430 px, tablets at 768 and 1024 px, and desktop at 1440 px. Test evidence is from Chromium; real-device Safari/Android testing and a screen-reader walkthrough remain worthwhile before a rollout. The motion effects use no JavaScript animation library. No pilot deployment is part of this PR.
