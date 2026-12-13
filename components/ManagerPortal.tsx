@@ -16,6 +16,7 @@ import { stagesForCrop } from '../lib/crop-stages'
 import { farmToday } from '../lib/production-timeline'
 import { InputLedger } from './InputLedger'
 import { CropCycleBadge, ProductionTimeline } from './ProductionTimeline'
+import { ResponsiveFilters } from './motion'
 import { Empty, Feedback, Metric, PageHead, Pill, PortalShell, SectionHead, usePortal } from './ui'
 import './manager.css'
 
@@ -678,7 +679,7 @@ export default function ManagerPortal({ initial }: { initial: Snapshot }) {
         {editor?.type === 'activity' ? <NewActivity key={editor.cycleId ?? 'new'} data={data} portal={portal} cycleId={editor.cycleId} onClose={close} /> : null}
         <section className="panel fm-pane">
           <SectionHead title="Recorded in the field" description={filteredActivities.length + ' ' + (filteredActivities.length === 1 ? 'entry' : 'entries')} />
-          <div className="fm-filter">
+          <ResponsiveFilters label="Filter activities" className="fm-filter" count={Number(filter!=='all')+Number(plotFilter!=='all')}>
             <Field label="Filter by activity"><select aria-label="Filter by activity" value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
               <option value="all">All activities</option>
               {Object.entries(activityKinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -687,7 +688,7 @@ export default function ManagerPortal({ initial }: { initial: Snapshot }) {
               <option value="all">All assigned plots</option>
               {data.plots.map((plot) => <option key={plot.id} value={plot.id}>{plot.code} · {plot.name}</option>)}
             </select></Field>
-          </div>
+          </ResponsiveFilters>
           {filteredActivities.length ? <div className="fm-entries">
             {filteredActivities.map((entry) => <ActivityRow key={entry.id} entry={entry} plot={plotById.get(entry.plotId)} cycle={cycleById.get(entry.cycleId)} />)}
           </div> : <Empty title="No matching field entries" description={data.cycles.length ? 'Try another filter or log an activity to start the record.' : 'Start a crop cycle before logging activity.'} />}

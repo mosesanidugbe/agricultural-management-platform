@@ -4,6 +4,7 @@ import Image from 'next/image'
 import { ArrowDownToLine, ArrowRight, ArrowUpRight, Bell, Camera, Check, ClipboardList, Droplets, FileText, FlaskConical, House, Layers3, Leaf, MapPin, RefreshCw, ScanLine, Sprout, UserRound, Wheat } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { activityKinds, arrangements, assessmentFieldLabels, assessmentLabel, type Activity, type ActivityKind, type Allocation, type Assessment, type AssessmentField, type Cycle, type Observation, type Snapshot } from '../lib/contracts'
+import { ResponsiveFilters } from './motion'
 import { Empty, Feedback, Metric, PageHead, Pill, PortalShell, SectionHead, usePortal } from './ui'
 import { CropCycleBadge, ProductionTimeline } from './ProductionTimeline'
 import './customer.css'
@@ -256,11 +257,11 @@ function FarmUpdates({ data, busy, refresh }: { data: Snapshot; busy: boolean; r
     <>
       <PageHead eyebrow="Field journal" title="Farm updates" description="Activity, observed stages, field assessments, and photographs shared with your account." action={<button type="button" className="btn btn-secondary" onClick={refresh} disabled={busy}><RefreshCw size={16} aria-hidden="true" /> {busy ? 'Refreshing…' : 'Refresh updates'}</button>} />
       <section className="panel cust-updates">
-        <div className="cust-filter-row">
+        <ResponsiveFilters label="Filter updates" className="cust-filter-row" count={Number(Boolean(plot))+Number(Boolean(kind))+Number(media)}>
           <label className="field"><span>Plot</span><select aria-label="Plot" value={plot} onChange={event => setPlot(event.target.value)}><option value="">All plots</option>{data.plots.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
           <label className="field"><span>Update type</span><select aria-label="Update type" value={kind} onChange={event => setKind(event.target.value as JournalKind | '')}><option value="">All update types</option>{Object.entries(journalLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
           <label className="cust-check"><input type="checkbox" checked={media} onChange={event => setMedia(event.target.checked)} /> With photos only</label>
-        </div>
+        </ResponsiveFilters>
         <div className="cust-updates-summary">
           <span aria-live="polite">{entries.length} {entries.length === 1 ? 'update' : 'updates'}</span>
           {harvests.length > 0 && <span><Wheat size={15} aria-hidden="true" /> {kilograms(harvests.reduce((sum, weight) => sum + weight, 0))} recorded harvest in this view</span>}
@@ -290,7 +291,7 @@ export default function CustomerPortal({ initial }: { initial: Snapshot }) {
   }
 
   return (
-    <PortalShell brand={data.branding} user={data.me} tabs={tabs} active={tab} onNavigate={navigate}>
+    <PortalShell brand={data.branding} user={data.me} tabs={tabs} active={tab} onNavigate={navigate} unreadCount={unread.length}>
       <div className="stack customer-ui">
         <Feedback error={error} notice={notice} />
         {tab === 'overview' && <CustomerOverview data={data} onNavigate={navigate} />}
@@ -319,7 +320,7 @@ export default function CustomerPortal({ initial }: { initial: Snapshot }) {
         </>}
         {tab === 'notifications' && <>
           <PageHead eyebrow="Activity inbox" title="Notifications" description="See new field updates and reports shared with your account." action={<Pill tone={unread.length ? 'amber' : 'neutral'}>{unread.length} unread</Pill>} />
-          <section className="panel cust-report-list" aria-label="Account notifications">
+          <section className="panel cust-report-list motion-notifications" aria-label="Account notifications">
             {data.notifications.length === 0 ? <Empty title="You’re all caught up" description="New notifications will show here when records are shared with your account." /> : (
               <ul>{[...data.notifications].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(item => <li key={item.id}>
                 <div className={'cust-list-icon ' + (!item.read ? 'cust-list-icon-unread' : '')}><Bell size={20} aria-hidden="true" /></div>

@@ -1,1 +1,8 @@
-export default function Loading(){return <main className="loading-screen" aria-busy="true"><div className="loading-glyph"><i/><i/><i/></div><h1>Opening the estate workspace</h1><p>Loading the latest farm records…</p></main>}
+export default function Loading(){
+  return <main className="loading-screen" aria-busy="true">
+    <div className="panel loading-skeleton">
+      <p role="status">Opening the estate workspace…</p>
+      <div aria-hidden="true"><i className="skeleton-heading"/><div className="skeleton-grid"><i/><i/><i/><i/></div></div>
+    </div>
+  </main>
+}

@@ -1,14 +1,12 @@
 import { expect, test, type BrowserContext } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
-import { DEMO_ACCOUNTS, LOCAL_DEMO_PASSWORD, seedPasswords } from '../lib/config'
-import { hostedPilot } from '../lib/pilot'
+import { useSeedSession } from './support/seed-session'
 import type { Snapshot } from '../lib/contracts'
 
 const origin = process.env.APP_ORIGIN ?? 'http://127.0.0.1:3000'
 const headers = { Origin: origin, 'X-Farm-Request': '1' }
 const password = 'Fictional initial password!'
 const newPassword = 'My chosen fictional passphrase!'
-const adminPassword = hostedPilot() ? seedPasswords()[DEMO_ACCOUNTS.findIndex(a => a.role === 'admin')] : LOCAL_DEMO_PASSWORD
 const mailboxPort = process.env.TEST_RECOVERY_MAIL_PORT
 const name = () => randomBytes(6).toString('hex')
 const post = (c: BrowserContext, path: string, data: object) => c.request.post('/api/' + path, { headers, data })
@@ -19,7 +17,7 @@ const confirm = (c: BrowserContext, token: string) => post(c, 'auth/reset-passwo
 
 async function createCustomer(admin: BrowserContext) {
   const email = name() + '@demo.example'
-  expect((await login(admin, 'admin@demo.example', adminPassword)).ok()).toBe(true)
+  await useSeedSession(admin, 'admin@demo.example')
   const response = await post(admin, 'commands', { action: 'user.create', email, name: 'Fictional recovery tester', role: 'customer', password })
   expect(response.ok(), await response.text()).toBe(true)
   const snapshot: Snapshot = await response.json()
@@ -58,6 +56,7 @@ test('temporary password blocks portal reads and writes until an authenticated c
     expect(snapshot.me.id).toBe(userId)
     expect(snapshot.me.role).toBe('customer')
     await page.goto('/')
+    await page.getByRole('button', { name: /^Open account menu/ }).click()
     await expect(page.getByRole('link', { name: 'Change password' })).toBeVisible()
     await page.getByRole('link', { name: 'Change password' }).click()
     await expect(page.getByRole('heading', { name: 'Change password' })).toBeVisible()

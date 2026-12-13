@@ -1,6 +1,6 @@
 # Field Atlas account security and recovery
 
-All three portals offer **Change password** in the top bar. An administrator still creates customer and manager accounts and shares the temporary password privately. New accounts have to choose their own password before seeing any portal data or performing portal actions. A completed email reset also counts as choosing a new password. Existing accounts, passwords, sessions, roles and plot allocations are not changed by the migration. Older versions never recorded which passwords were still temporary, so those accounts are not retroactively flagged.
+All three portals offer **Change password** in the account menu. An administrator still creates customer and manager accounts and shares the temporary password privately. New accounts have to choose their own password before seeing any portal data or performing portal actions. A completed email reset also counts as choosing a new password. Existing accounts, passwords, sessions, roles and plot allocations are not changed by the migration. Older versions never recorded which passwords were still temporary, so those accounts are not retroactively flagged.
 
 Changing or resetting a password signs the account out on all devices and cancels any remaining reset links. Sign in again with the new password. Reset requests do not change the current password or sign anyone out until a valid link and a new password are submitted.
 

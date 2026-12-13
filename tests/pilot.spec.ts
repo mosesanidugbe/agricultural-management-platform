@@ -69,6 +69,7 @@ test('mobile picker resizes a large valid image; server rejects an oversized raw
     await page.goto('/')
     await page.locator('[aria-controls="workspace-menu"]').click()
     await page.getByRole('navigation',{name:'Portal navigation'}).getByRole('button',{name:'Activity log',exact:true}).click()
+    await expect(page.getByRole('dialog',{name:'Workspace navigation'})).toBeHidden()
     await page.getByRole('button',{name:'Log activity',exact:true}).click()
     await page.getByLabel('Crop cycle',{exact:true}).selectOption(cycle.id)
     const title='Compressed field photo '+randomBytes(4).toString('hex')
