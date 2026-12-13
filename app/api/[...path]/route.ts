@@ -1,8 +1,11 @@
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import { ZodError } from 'zod'
 import { appOrigin,branding } from '@/lib/config'
 import { hostedPilot } from '@/lib/pilot'
-import { hashPassword,login,logout,requirePrincipal } from '@/lib/auth'
+import { clearSessionCookie,hashPassword,login,logout,requireCredentialSession,requirePrincipal } from '@/lib/auth'
+import { allowRecoveryConfirmation,allowRecoveryRequest,changeAccountPassword,resetAccountPassword,sendPasswordRecovery } from '@/lib/account-security'
+import { recoveryMailConfig,resendRecovery } from '@/lib/recovery-email'
+import { changePasswordSchema,recoveryRequestSchema,resetPasswordSchema,RECOVERY_ACK,RECOVERY_UNAVAILABLE } from '@/lib/recovery-policy'
 import { StoreError } from '@/lib/db'
 import { addActivity, addObservation, assertFieldCycle, getPhoto, getReport, getSnapshot, runCommand } from '@/lib/store'
 import { activitySchema,commandSchema,id,loginSchema,observationSchema } from '@/lib/validation'
@@ -39,6 +42,32 @@ async function handle(request:Request,{params}:Context) {
       checkMutation(request)
       if(key==='auth/login'){const data=loginSchema.parse(await readJson(request));await login(data.email,data.password);return json({ok:true})}
       if(key==='auth/logout'){await logout();return json({ok:true})}
+      if(key==='auth/change-password'){
+        const session=await requireCredentialSession()
+        const data=changePasswordSchema.parse(await readJson(request))
+        await changeAccountPassword(session,data.currentPassword,data.newPassword)
+        await clearSessionCookie()
+        return json({ok:true})
+      }
+      if(key==='auth/forgot-password'){
+        const mail=recoveryMailConfig()
+        if(!mail)throw new StoreError(503,RECOVERY_UNAVAILABLE)
+        const {email}=recoveryRequestSchema.parse(await readJson(request))
+        // Account lookup and provider calls happen after the identical public response.
+        if(await allowRecoveryRequest(email)){
+          after(async ()=>{
+            try { await sendPasswordRecovery(email,resendRecovery(mail)) }
+            catch { console.error('Could not complete the password recovery request.') }
+          })
+        }
+        return json({message:RECOVERY_ACK},202)
+      }
+      if(key==='auth/reset-password'){
+        const data=resetPasswordSchema.parse(await readJson(request))
+        if(!await allowRecoveryConfirmation(data.token))throw new StoreError(429,'Too many attempts. Try again in 15 minutes.')
+        await resetAccountPassword(data.token,data.newPassword)
+        return json({ok:true})
+      }
       const u=await requirePrincipal()
       if(key==='commands'){
         const command=commandSchema.parse(await readJson(request))

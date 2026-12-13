@@ -2,7 +2,8 @@
 import type { CSSProperties,ReactNode } from 'react'
 import { useRef,useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowUpRight, CircleAlert, Check, ChevronDown, Leaf, LogOut, Sprout, type LucideIcon } from 'lucide-react'
+import Link from 'next/link'
+import { ArrowUpRight, CircleAlert, Check, ChevronDown, KeyRound, Leaf, LogOut, Sprout, type LucideIcon } from 'lucide-react'
 import type { ActivityInput,Branding,Command,ObservationInput,Person,Role,Snapshot } from '@/lib/contracts'
 export const roleLabels:Record<Role,string>={admin:'Administration',manager:'Field manager',customer:'Customer portal'}
 export type Tab={id:string;label:string;icon:LucideIcon}
@@ -32,7 +33,7 @@ export function PortalShell({brand,user,tabs,active,onNavigate,children}:{brand:
       </div>
     </aside>
     <div className="estate-work">
-      <header className="estate-topbar"><div className="breadcrumb"><span>{roleLabels[user.role]}</span><i aria-hidden="true">/</i><strong>{tabs.find(x=>x.id===active)?.label}</strong></div><div className="top-actions"><span className="demo-badge"><i/>{brand.demoLabel}</span><button type="button" className="btn btn-quiet logout" onClick={()=>void signOut()} disabled={signingOut} aria-label="Sign out"><LogOut size={16} aria-hidden="true"/><span>{signingOut?'Signing out…':'Sign out'}</span></button></div></header>
+      <header className="estate-topbar"><div className="breadcrumb"><span>{roleLabels[user.role]}</span><i aria-hidden="true">/</i><strong>{tabs.find(x=>x.id===active)?.label}</strong></div><div className="top-actions"><span className="demo-badge"><i/>{brand.demoLabel}</span><Link href="/account/password" className="btn btn-quiet account-action" aria-label="Change password" title="Change password"><KeyRound size={16} aria-hidden="true"/><span>Password</span></Link><button type="button" className="btn btn-quiet logout" onClick={()=>void signOut()} disabled={signingOut} aria-label="Sign out"><LogOut size={16} aria-hidden="true"/><span>{signingOut?'Signing out…':'Sign out'}</span></button></div></header>
       <main className="estate-main" id="main-content" tabIndex={-1} ref={main}>
         {logoutError&&<Feedback error={logoutError}/>}
         {children}

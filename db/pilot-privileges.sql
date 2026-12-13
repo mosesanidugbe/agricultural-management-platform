@@ -37,7 +37,7 @@ GRANT SELECT, INSERT ON
   field_atlas_pilot.cycle_observations, field_atlas_pilot.cycle_estimate_revisions,
   field_atlas_pilot.input_items, field_atlas_pilot.input_movements
   TO field_atlas_runtime;
-GRANT SELECT, INSERT, DELETE ON field_atlas_pilot.sessions, field_atlas_pilot.assignments
+GRANT SELECT, INSERT, DELETE ON field_atlas_pilot.sessions, field_atlas_pilot.assignments, field_atlas_pilot.password_recovery_tokens
   TO field_atlas_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON field_atlas_pilot.login_attempts TO field_atlas_runtime;
 COMMIT;

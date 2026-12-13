@@ -30,6 +30,10 @@ BEGIN
   ) OR has_schema_privilege('field_atlas_runtime','field_atlas_pilot','CREATE')
     OR NOT has_schema_privilege('field_atlas_runtime','field_atlas_pilot','USAGE')
     OR NOT has_table_privilege('field_atlas_runtime','field_atlas_pilot.users','SELECT')
+    OR NOT has_table_privilege('field_atlas_runtime','field_atlas_pilot.password_recovery_tokens','SELECT')
+    OR NOT has_table_privilege('field_atlas_runtime','field_atlas_pilot.password_recovery_tokens','INSERT')
+    OR NOT has_table_privilege('field_atlas_runtime','field_atlas_pilot.password_recovery_tokens','DELETE')
+    OR has_table_privilege('field_atlas_runtime','field_atlas_pilot.password_recovery_tokens','UPDATE, TRUNCATE, TRIGGER')
     OR has_table_privilege('field_atlas_runtime','field_atlas_pilot.schema_migrations','SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
     OR has_table_privilege('field_atlas_runtime','field_atlas_pilot.cycle_legacy_progress','SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
   THEN

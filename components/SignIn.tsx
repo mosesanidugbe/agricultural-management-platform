@@ -1,6 +1,7 @@
 'use client'
 import { useState,type FormEvent,type CSSProperties } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { ArrowRight, BadgeCheck, Eye, EyeOff, Layers3, ShieldCheck, Sprout, UsersRound } from 'lucide-react'
 import type { Branding } from '@/lib/contracts'
 import { BrandMark,Feedback,request } from './ui'
@@ -32,6 +33,7 @@ export default function SignIn({brand,demoPassword,error:initialError=''}:{brand
         <form className="sign-form" onSubmit={event=>void submit(event)}>
           <label className="field">Email address<input type="email" autoComplete="username" required value={email} placeholder="you@example.com" onChange={e=>setEmail(e.target.value)}/></label>
           <label className="field">Password<span className="password-box"><input type={visible?'text':'password'} autoComplete="current-password" required value={password} placeholder="Enter your password" onChange={e=>setPassword(e.target.value)}/><button type="button" aria-label={visible?'Hide password':'Show password'} onClick={()=>setVisible(!visible)}>{visible?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
+          <Link className="account-link forgot-link" href="/forgot-password">Forgot password?</Link>
           <button className="btn btn-primary sign-button" type="submit" disabled={busy}>{busy?'Signing in…':'Sign in'}<ArrowRight size={17}/></button>
         </form>
         {demoPassword&&<div className="demo-accounts"><p className="eyebrow">FILL A DEMO ACCOUNT</p>

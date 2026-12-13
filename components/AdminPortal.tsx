@@ -225,7 +225,7 @@ function People({ data, send, busy, role }: PanelProps & { role: 'customer' | 'm
         action={<button className="btn btn-primary" type="button" onClick={() => { setAssign(false); setEditor(true) }}><UserRoundPlus size={17} /> {role === 'customer' ? 'New customer' : 'New manager'}</button>}
       />
       {editor && (
-        <Editor title={role === 'customer' ? 'New customer account' : 'New manager account'} description="Use a fictional name and email in this demo. Share temporary credentials privately." onClose={close}>
+        <Editor title={role === 'customer' ? 'New customer account' : 'New manager account'} description="Use fictional details in this demo. Share the temporary password privately; the user must change it before opening their portal." onClose={close}>
           <form onSubmit={e => void submit(e, f => ({ action: 'user.create', name: getText(f, 'name'), email: getText(f, 'email'), role, password: String(f.get('password') ?? '') }), role === 'customer' ? 'Customer created.' : 'Field manager created.')}>
             <div className="form-grid">
               <label className="field">Full name<input name="name" type="text" maxLength={120} placeholder="e.g. Amara Example" required autoComplete="off" /></label>

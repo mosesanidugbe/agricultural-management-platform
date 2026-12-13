@@ -37,7 +37,8 @@ export async function login(email:string,password:string) {
   if(!valid||!row?.active)throw new StoreError(401,'Email address or password not recognized.')
   const token=randomBytes(32).toString('base64url')
   await transaction(async db=>{
-    const eligible=await db.query('SELECT id FROM users WHERE org_id=$1 AND id=$2 AND active FOR SHARE',[row.orgId,row.id])
+    // Recheck the verified hash under a lock so a racing reset cannot be followed by a session using the old password.
+    const eligible=await db.query('SELECT id FROM users WHERE org_id=$1 AND id=$2 AND active AND password_hash=$3 FOR SHARE',[row.orgId,row.id,row.password_hash])
     if(!eligible.rowCount)throw new StoreError(401,'Email address or password not recognized.')
     const {rowCount}=await db.query(`INSERT INTO sessions(token_hash,org_id,user_id,expires_at)
      SELECT $1,org_id,id,clock_timestamp()+make_interval(secs=>$4) FROM users WHERE org_id=$2 AND id=$3 AND active`,
@@ -53,16 +54,28 @@ export async function logout() {
   if(token && /^[\w-]{43}$/.test(token))await transaction(db=>db.query('DELETE FROM sessions WHERE token_hash=$1',[digest(token)]))
   jar.set(sessionCookie(),'',cookieOptions(0))
 }
-export async function principal():Promise<Principal|null> {
+export async function clearSessionCookie() {
+  ;(await cookies()).set(sessionCookie(),'',cookieOptions(0))
+}
+type CredentialSession=Principal & {mustChangePassword:boolean;sessionHash:string}
+
+export async function credentialSession():Promise<CredentialSession|null> {
   const token=(await cookies()).get(sessionCookie())?.value
   if(!token||!/^[-\w]{43}$/.test(token))return null
-  const {rows:[u]}=await transaction(db=>db.query<Principal>(`SELECT u.id,u.org_id AS "orgId",u.name,u.email,u.role,u.active
+  const sessionHash=digest(token)
+  const {rows:[u]}=await transaction(db=>db.query<Omit<CredentialSession,'sessionHash'>>(`SELECT
+    u.id,u.org_id AS "orgId",u.name,u.email,u.role,u.active,u.must_change_password AS "mustChangePassword"
     FROM sessions s JOIN users u ON (u.org_id,u.id)=(s.org_id,s.user_id) JOIN orgs o ON u.org_id=o.id
-    WHERE s.token_hash=$1 AND s.expires_at>clock_timestamp() AND u.active AND o.slug=$2`,[digest(token),orgSlug()]),true)
-  return u??null
+    WHERE s.token_hash=$1 AND s.expires_at>clock_timestamp() AND u.active AND o.slug=$2`,[sessionHash,orgSlug()]),true)
+  return u ? {...u,sessionHash} : null
 }
-export async function requirePrincipal() {
-  const u=await principal()
+export async function requireCredentialSession() {
+  const u=await credentialSession()
   if(!u)throw new StoreError(401,'Sign in to continue.')
   return u
+}
+export async function requirePrincipal():Promise<Principal> {
+  const session=await requireCredentialSession()
+  if(session.mustChangePassword)throw new StoreError(403,'Change your temporary password before opening the workspace.')
+  return {id:session.id,orgId:session.orgId,name:session.name,email:session.email,role:session.role,active:session.active}
 }

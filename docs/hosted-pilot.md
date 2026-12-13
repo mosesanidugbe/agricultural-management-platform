@@ -4,6 +4,8 @@
 
 [Vercel Hobby is restricted to personal or non-commercial use](https://vercel.com/legal/terms). Don't assume it covers a trial with a prospective customer. Use an eligible plan you already have approval to use, or keep the evaluation local. Confirm included usage and spending controls before provisioning. No Supabase or Vercel add-ons are needed.
 
+**Password recovery update:** Before updating an existing pilot, run migration 005 and reapply `db/pilot-privileges.sql`. See the [account security runbook](password-recovery.md) for the exact steps and optional Resend configuration. Do not reseed an existing pilot.
+
 ## 1. Prepare independent projects (after approval)
 
 1. Check out the reviewed branch or merge commit and run `npm ci` with Node.js 22.12+. Use a **maintenance clone** for database work and a separate **clean deployment clone** with no local or maintenance secrets. Git auto-deploys are disabled in `vercel.json`.
@@ -40,7 +42,7 @@ npm run db:migrate
 npm run db:seed
 ```
 
-The migration creates the private `field_atlas_pilot` schema and applies checksummed migrations 001–004 in order, with `btree_gist` available in `extensions`. The seed creates fictional data and stores a separate salted scrypt hash for each account. It refuses to reseed an existing pilot; rerunning it does not rotate passwords. For a subsequent code update, migrate and reapply the privileges below without reseeding. Remove the five seed secrets from the file after setup; keep the passwords in your password manager. Do not import an existing estate or reuse an old pilot. Migration 004 removes obsolete financial rows only from the legacy schema being migrated; the hosted setup starts fresh.
+The migration creates the private `field_atlas_pilot` schema and applies checksummed migrations 001–005 in order, with `btree_gist` available in `extensions`. The seed creates fictional data and stores a separate salted scrypt hash for each account. It refuses to reseed an existing pilot; rerunning it does not rotate passwords. For a subsequent code update, migrate and reapply the privileges below without reseeding. Remove the five seed secrets from the file after setup; keep the passwords in your password manager. Do not import an existing estate or reuse an old pilot. Migration 004 removes obsolete financial rows only from the legacy schema being migrated; the hosted setup starts fresh.
 
 | Role | Email | Password variable |
 | --- | --- | --- |

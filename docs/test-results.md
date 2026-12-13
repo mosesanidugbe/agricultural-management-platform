@@ -27,3 +27,17 @@ The database tests cover both existing upgrades, effective denial for Data API r
 For a rerun, set `FARM_UPGRADE_TEST_DATABASE_URL` to a disposable PostgreSQL database. To include the pilot SQL checks, point `FARM_PILOT_TEST_DATABASE_URL` at a **local-only** TLS-enabled fixture with the seeded private schema, a distinct `field_atlas_runtime` role and fixture roles `anon`, `authenticated` and `service_role`; set `FARM_HOSTED_PILOT=1` and `DATABASE_CA_BASE64` to the fixture certificate. Run the browser checks on a fresh seeded app in that mode with an HTTPS loopback origin and the five seed-only fixture passwords set in the test shell. For a self-signed loopback HTTPS proxy only, Playwright can be run with `PILOT_TEST_INSECURE_LOOPBACK_CERT=1`; that switch does not change database TLS verification. Never run automated write tests against a shared pilot.
 
 Unverified by design: live Vercel redirects and protection, the actual Supavisor connection and effective Data API gateway configuration, physical-device photo picker behavior, and capacity at sustained load. [Required pre-share checks](hosted-pilot.md#5-gates-before-sharing-with-the-tester).
+
+## Account security and recovery
+
+Rehearsed on December 13, 2026. Production Next.js ran against disposable loopback PostgreSQL, both over local HTTP and in hosted mode behind a local HTTPS proxy. The hosted app used the restricted PostgreSQL role with certificate verification. Recovery mail passed through the real Resend adapter to a test-only loopback mailbox. No requests were sent to Resend.
+
+| Check | Result |
+| --- | --- |
+| `npm run lint` and `npm run typecheck` | Passed |
+| `npm run build` | Passed in local and hosted modes |
+| `npm test` with database fixtures | 31 passed: 24 unit and 7 PostgreSQL checks |
+| Playwright, local HTTP | 11 passed: two account-security flows and nine portal regressions |
+| Playwright, hosted-mode local HTTPS | 14 passed: two account-security flows, nine portal regressions, three hosted checks |
+
+Verified the first-login gate against direct API reads and writes, password confirmation, denial of an incorrect current password, sign-in with the new password, same public reply for unknown and known email, exact-origin enforcement, a mobile reset from the received link, token removal from the page URL, single-use and parallel reset protection, expiry, hashed storage, throttling, tenant isolation, session revocation and credential-free audit events. Migration 005 preserves existing account and allocation data. All three portals expose **Change password** in desktop and narrow-phone layouts. No live Resend inbox, real phone or production deployment was tested.
